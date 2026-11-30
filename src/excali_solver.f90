@@ -30,7 +30,7 @@ module excali_solver
    integer,parameter  :: kmax=62
    integer :: j_,k_
    ! Stage 1: 8-point Gauss-Legendre (positive half, then the endpoint 1).
-   integer,parameter  :: n1=8,h1=n1/2
+   integer,parameter  :: n1=8,h1=n1/2,n8=n1+2   ! n8: nodes plus the two ends
    real(dp),parameter :: g8x(h1+1)=[.1834346424956498_dp,.5255324099163290_dp,.7966664774136267_dp,.9602898564975363_dp,1._dp]
    real(dp),parameter :: g8w(h1)=[.3626837833783620_dp,.3137066458778873_dp,.2223810344533745_dp,.1012285362903763_dp]
    ! Full node lists (nodes, then the endpoints +1,-1) with their weights,
@@ -735,12 +735,14 @@ contains
    ! the table and packing loops are scalar. After the starter the eligible
    ! cases are packed into contiguous arrays (index l), unit vectors included.
    real(dp),dimension(nb)::dj,n1,n2,ih,hv,cs,ss,dra,drb,ps,rsa,qq,sc,tn,aa,bb,ye,y0b,y0,ypc,tp,tau,th,w1,w2,u2,s2c,xx
-   real(dp),dimension(nb)::xr,yt,ya,yb,tg,yy2,gd,ym,yx
+   real(dp),dimension(nb)::xc,kq,ez,yt,ya,yb,tg,yy2,ym,yx,u1,sc1,tz,su,ssc,wt1,wt2,wt3,wt4,ws1,ws2,ws3,ws4,tu,sd,va,vb,vv
+   integer::ti(nb),tj(nb),k
+   real(dp)::rr(4)
    real(dp),dimension(nb+1)::lya,lc,lrb,lel,lhs,lhc,lwu,ly00,lab,lpk,lmt,lbb,laa,ltn,ly0,lye,lcs,lss,lsc,lqq,lps,lbg,lih,lk2, &
       ldd,lde,lx,lyr,lh0,lc0,lyv,lda,ldb,lsg
-   real(dp)::zr1(3,nb),zr2(3,nb),ztf(nb),ue1(3,nb),ue2(3,nb),lct(nb+1,4),lst(nb+1,4),fv(nb,4),f1v(nb,4),lr1(3,nb+1),lr2(3,nb+1),lv1(3,nb),lv2(3,nb)
-   integer::zj(nb),mz,ix(nb+1),kc(nb),krj(nb),i,j,l,m,kr,ma,la,lb
-   real(dp)::ser,ser1,pn,pd,dpn,dpd,rpd
+   real(dp)::zr1(3,nb),zr2(3,nb),ztf(nb),ue1(3,nb),ue2(3,nb),lct(nb+1,n8),lst(nb+1,n8),fv(nb,n8),f1v(nb,n8),lr1(3,nb+1),lr2(3,nb+1),lv1(3,nb),lv2(3,nb)
+   integer::zj(nb),mz,ix(nb+1),kc(nb),krj(nb),i,j,l,m,kr,ma,mb,mc,cnt(0:4),off(0:4),rg,lo,hi,np
+   real(dp)::ser,ser1,pn,pd,dpn,dpd,rpd,t0,t1,t2,ui
    real(dp)::e1(3),e2(3),h(3),hn,rs,dc,sl,x,sh,ch,sn,cn,rsn,yv,y1,ff,fd,q,g,f,yy,z,zw,zv,psn,pcs, &
       q0,q1,q2,el,p,c,s,y,dd,s1,s2,vr1,vr2,vt1,vt2,u,uc,co,si,e2t,e4t,shv,chv,ab2,ipv
    logical::k2
@@ -799,59 +801,117 @@ contains
       w1(j)=th(j)/tn(j);w2(j)=pi*yy*sqrt(yy)/(sqrt2*th(j))
       u2(j)=(tn(j)-tp(j))/(th(j)-tp(j));s2c(j)=u2(j)*(u2(j)+2*tp(j)/(th(j)-tp(j)))
    enddo
-   ! 3. The tabe starter (scalar: table reads), only where the plane is
-   !    defined and the case is an ellipse off the near window with
-   !    tau >= -0.6 (hyperbolas and the rest skip it: xx = 0 marks them).
+   ! 3. Starter (zero_rev_start's choices): tabe for tau >= -0.9 and
+   !    long_d below (it gives d = pi-v directly), only where the plane is
+   !    defined and the case is an ellipse off the near window (others:
+   !    xc = 0). xc is the rectangle coordinate, v or pi-v past 3pi/4 (kq =
+   !    1); ez marks the easy rule (tau >= -0.6). table_ve's arithmetic runs
+   !    in vector loops (the cube roots' bit estimate divides by 3 in
+   !    double: NEON has no 64-bit integer divide), the 16 table reads in a
+   !    scalar loop.
    do j=1,mz
-      xx(j)=0
-      if(.not.(hv(j)>=32*epsilon(x).and.tn(j)-tp(j)>.031_dp*tp(j).and.tau(j)>=-.6_dp))cycle
-      k2=tn(j)>=th(j)
-      if(k2)then
-         u=lcbrt(w1(j));uc=lcbrt(w2(j))
-      else
-         u=u2(j);uc=s2c(j)
-      endif
-      xx(j)=lt_ve(tau(j),u,uc,k2)
+      ! both sides' coordinates: s1 = (Th/t)**(1/3) with scale (K/Th)**(1/3), or s2
+      u=w1(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
+      z=1/y;c=(u*z)*(z*z);u1(j)=y*(1+2*c)/(2+c)
+      u=w2(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
+      z=1/y;c=(u*z)*(z*z);sc1(j)=y*(1+2*c)/(2+c)
+      ! the tau grid coordinate (uniform in sign(tau)*(1-sqrt(1-|tau|)))
+      u=sign(1-sqrt(1-abs(tau(j))),tau(j))
+      tz(j)=merge(u,tabe_z1,u<tabe_z1)
    enddo
-   ! 4. Eligibility and rectangle kind: trig nodes in v (or pi-v past
-   !    3pi/4), or the X series below xser (X = v**2); others go to
-   !    solve_chunk. Candidates in vector loops, then the packing (scalar,
-   !    branch-free: trig cases to 1..ma, X cases after, others to a spare
-   !    slot nb+1).
    do j=1,mz
-      x=xx(j);y=pi-x
-      xr(j)=merge(y,x,x>.75_dp*pi);yt(j)=merge(x,y,x<=y)
-      c=xr(j)*xr(j)
+      su(j)=merge(u1(j),u2(j),tn(j)>=th(j));ssc(j)=merge(sc1(j),s2c(j),tn(j)>=th(j))
+   enddo
+   do j=1,mz
+      u=(tz(j)-tabe_z0)*((tabe_nt-1)/(tabe_z1-tabe_z0))
+      ti(j)=min(max(int(u)-1,0),tabe_nt-4)
+      p=u-ti(j)
+      wt1(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);wt2(j)=.5_dp*(p*(p-2))*(p-3)
+      wt3(j)=-.5_dp*(p*(p-1))*(p-3);wt4(j)=(1._dp/6)*(p*(p-1))*(p-2)
+      u=su(j)*(tabe_ns-1)
+      tj(j)=min(max(int(u)-1,0),tabe_ns-4)
+      p=u-tj(j)
+      ws1(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);ws2(j)=.5_dp*(p*(p-2))*(p-3)
+      ws3(j)=-.5_dp*(p*(p-1))*(p-3);ws4(j)=(1._dp/6)*(p*(p-1))*(p-2)
+   enddo
+   do j=1,mz
+      xc(j)=0;kq(j)=0;ez(j)=0;tu(j)=0;sd(j)=0
+      if(.not.(hv(j)>=32*epsilon(x).and.tn(j)-tp(j)>.031_dp*tp(j)))cycle
+      if(tau(j)<-.9_dp)then
+         x=long_d(tn(j)/((-bb(j))*sqrt(-bb(j))),sqrt(2*ye(j)/(-bb(j))))
+         if(x>.25_dp*pi)then
+            xc(j)=pi-x
+         else
+            xc(j)=x;kq(j)=1
+         endif
+         cycle
+      endif
+      if(.not.(tz(j)>=tabe_z0.and.su(j)>=0.and.su(j)<=1))cycle
+      i=ti(j)+1;l=tj(j)+1;k=merge(1,2,tn(j)>=th(j))
+      rr=wt1(j)*tabe(i,l:l+3,k)+wt2(j)*tabe(i+1,l:l+3,k)+wt3(j)*tabe(i+2,l:l+3,k)+wt4(j)*tabe(i+3,l:l+3,k)
+      tu(j)=(ws1(j)*rr(1)+ws2(j)*rr(2))+(ws3(j)*rr(3)+ws4(j)*rr(4))
+      sd(j)=1
+      if(tau(j)>=-.6_dp)ez(j)=1
+   enddo
+   do j=1,mz
+      va(j)=pi-su(j)*ssc(j)*tu(j)
+      u=tu(j)*ssc(j);vb(j)=sqrt(merge(u,0._dp,u>0))
+   enddo
+   do j=1,mz
+      vv(j)=merge(va(j),vb(j),tn(j)>=th(j))
+   enddo
+   do j=1,mz
+      va(j)=merge(vv(j),0._dp,vv(j)>0.and.vv(j)<pi)    ! table_ve's range check
+      vb(j)=pi-va(j);tu(j)=merge(1._dp,0._dp,va(j)>.75_dp*pi)
+   enddo
+   do j=1,mz
+      vv(j)=merge(vb(j),va(j),tu(j)>0)
+   enddo
+   do j=1,mz
+      xc(j)=merge(vv(j),xc(j),sd(j)>0);kq(j)=merge(tu(j),kq(j),sd(j)>0)
+   enddo
+   ! 4. Rectangle kind and width (fast_coordinate): trig nodes in xc, or
+   !    the X series below xser (X = v**2); half-width R/64 (easy) or R/4.
+   !    Candidates in vector loops, then the packing (scalar, branch-free)
+   !    into four contiguous lists: trig easy, trig 8-node, X easy, X
+   !    8-node; failed starters go to a spare slot nb+1 (solve_chunk).
+   do j=1,mz
+      x=xc(j);y=pi-x
+      yt(j)=merge(x,y,x<=y)
+      c=x*x
       ya(j)=merge(2*c,xwin-c,2*c<=xwin-c);yb(j)=c+2*y0(j)/(bb(j)+y0(j)/2)
    enddo
    do j=1,mz
       ym(j)=merge(yb(j),ya(j),yb(j)<ya(j))
-      x=merge(1._dp,0._dp,xx(j)>.75_dp*pi);y=merge(1._dp,0._dp,xr(j)>=xser)
-      tg(j)=x+y-x*y                                      ! (one selection per loop
-      gd(j)=merge(1._dp,0._dp,hv(j)>=32*epsilon(x))*merge(1._dp,0._dp,tn(j)-tp(j)>.031_dp*tp(j)) &
-         *merge(1._dp,0._dp,tau(j)>=-.6_dp)*merge(1._dp,0._dp,xr(j)>0)
+      y=merge(1._dp,0._dp,xc(j)>=xser)
+      tg(j)=kq(j)+y-kq(j)*y                              ! (one selection per loop
    enddo
-   do j=1,nc                                             !  level keeps these vectorized)
+   do j=1,mz                                             !  level keeps these vectorized)
       yx(j)=merge(ym(j),ya(j),bb(j)>0)
    enddo
    do j=1,mz
       yy2(j)=merge(yt(j),yx(j),tg(j)>0)
    enddo
-   ma=0;m=0
+   cnt=0
    do j=1,mz
-      kr=kexp(yy2(j)/64);krj(j)=kr
-      kc(j)=merge(merge(1,2,tg(j)>0),0,gd(j)>0.and.kr<=kmax)
-      ma=ma+merge(1,0,kc(j)==1);m=m+merge(1,0,kc(j)/=0)
+      kr=kexp(yy2(j)/merge(64,4,ez(j)>0));krj(j)=kr
+      kc(j)=merge(merge(1,3,tg(j)>0)+merge(0,1,ez(j)>0),0,xc(j)>0.and.kr<=kmax)
+      cnt(kc(j))=cnt(kc(j))+1
    enddo
+   m=cnt(1)+cnt(2)+cnt(3)+cnt(4)
    if(m==0)return
-   la=0;lb=ma
+   ma=cnt(1);mb=ma+cnt(2);mc=mb+cnt(3)
+   off(0)=nb;off(1)=0;off(2)=ma;off(3)=mb;off(4)=mc
    do j=1,mz
-      l=merge(la+1,merge(lb+1,nb+1,kc(j)==2),kc(j)==1)
-      la=la+merge(1,0,kc(j)==1);lb=lb+merge(1,0,kc(j)==2)
+      l=off(kc(j))+1;off(kc(j))=off(kc(j))+merge(1,0,kc(j)>0)
       kr=min(krj(j),kmax)
-      ix(l)=j;lc(l)=merge(xr(j),xr(j)*xr(j),kc(j)==1);lrb(l)=yy2(j);lel(l)=pow2m(kr)
-      lct(l,:)=c4f(:,kr);lst(l,:)=s4f(:,kr)
-      lk2(l)=merge(1._dp,0._dp,xx(j)>.75_dp*pi)
+      ix(l)=j;lc(l)=merge(xc(j),xc(j)*xc(j),kc(j)<=2);lrb(l)=yy2(j);lel(l)=pow2m(kr)
+      if(kc(j)==1)then
+         lct(l,1:4)=c4f(:,kr);lst(l,1:4)=s4f(:,kr)
+      elseif(kc(j)==2)then
+         lct(l,:)=c8f(:,kr);lst(l,:)=s8f(:,kr)
+      endif
+      lk2(l)=kq(j)
       lbb(l)=bb(j);laa(l)=aa(j);ltn(l)=tn(j);ly0(l)=y0(j);lye(l)=ye(j)
       lcs(l)=cs(j);lss(l)=ss(j);lsc(l)=sc(j);lqq(l)=qq(j);lps(l)=ps(j);lbg(l)=merge(1._dp,0._dp,n1(j)>=n2(j))
       lih(l)=ih(j);lr1(:,l)=ue1(:,j);lr2(:,l)=ue2(:,j)
@@ -863,61 +923,99 @@ contains
       lpk(l)=merge(-1._dp,1._dp,lk2(l)>0);lmt(l)=merge(pi,0._dp,lk2(l)>0)
       lyr(l)=lc(l)/2;lya(l)=(pio2_hi-lc(l)/2)+pio2_lo
    enddo
-   ! 5. sin, cos of c/2 (sincos_half's polynomials; 0 < c < pi here).
-   do l=1,ma
+   ! 5. sin, cos of c/2 for the trig lists (sincos_half's polynomials; 0 < c < pi).
+   do l=1,mb
       y=merge(lya(l),lyr(l),lyr(l)>pio2_hi/2)
       z=y*y;zw=z*z;zv=zw*zw
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
       pcs=1+z*(((-rf(2)+z*rf(4))+zw*(-rf(6)+z*rf(8)))+zv*((-rf(10)+z*rf(12))+zw*(-rf(14)+z*rf(16))))
       lhs(l)=merge(pcs,psn,lc(l)/2>pio2_hi/2);lhc(l)=merge(psn,pcs,lc(l)/2>pio2_hi/2)
    enddo
-   ! 6. The 4-point rule (rect_ratio, kinds 1 and 2), node by node.
-   do i=1,4
-      do l=1,ma
-         x=lc(l)+lel(l)*u4(i)
-         sh=lhs(l)*lct(l,i)+lhc(l)*lst(l,i);ch=lhc(l)*lct(l,i)-lhs(l)*lst(l,i)
-         sn=2*sh*ch;cn=(ch-sh)*(ch+sh);rsn=1/sn
-         yv=ly00(l)+lab(l)*(lwu(l)*(sh*sh)+(1-lwu(l))*(ch*ch))
-         y1=lpk(l)*lbb(l)*sn
-         ff=(lpk(l)*(x-sn*cn)+lmt(l))*rsqrt2*rsn**3
-         fd=(lpk(l)*sqrt2-3*cn*ff)*rsn
-         q=sqrt(yv);g=yv*ff+laa(l)
-         f=1/(q*g-ltn(l))
-         fv(l,i)=f
-         f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
+   ! 6. Nodes (rect_ratio), node by node across each list: trig easy
+   !    (4-point), trig 8-node (Gauss-Legendre 8 and the ends), then the X
+   !    series with each rule.
+   do rg=1,2
+      lo=merge(1,ma+1,rg==1);hi=merge(ma,mb,rg==1);np=merge(4,n8,rg==1)
+      do i=1,np
+         ui=merge(u4(min(i,4)),u8(i),rg==1)
+         do l=lo,hi
+            x=lc(l)+lel(l)*ui
+            sh=lhs(l)*lct(l,i)+lhc(l)*lst(l,i);ch=lhc(l)*lct(l,i)-lhs(l)*lst(l,i)
+            sn=2*sh*ch;cn=(ch-sh)*(ch+sh);rsn=1/sn
+            yv=ly00(l)+lab(l)*(lwu(l)*(sh*sh)+(1-lwu(l))*(ch*ch))
+            y1=lpk(l)*lbb(l)*sn
+            ff=(lpk(l)*(x-sn*cn)+lmt(l))*rsqrt2*rsn**3
+            fd=(lpk(l)*sqrt2-3*cn*ff)*rsn
+            q=sqrt(yv);g=yv*ff+laa(l)
+            f=1/(q*g-ltn(l))
+            fv(l,i)=f
+            f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
+         enddo
       enddo
    enddo
-   ! 6b. The X-series nodes (rect_ratio kind 0).
-   do i=1,4
-      do l=ma+1,m
-         x=lc(l)+lel(l)*u4(i)
-         z=x*x
-         ser=((c7(1)+x*c7(2))+z*(c7(3)+x*c7(4)))+z*z*((c7(5)+x*c7(6))+z*(c7(7)+x*c7(8)))
-         ser1=((c7(2)+x*2*c7(3))+z*(3*c7(4)+x*4*c7(5)))+z*z*((5*c7(6)+x*6*c7(7))+z*7*c7(8))
-         yv=ly0(l)+lbb(l)*x*ser;y1=lbb(l)*(ser+x*ser1)
-         pn=((((mp5(6)*x+mp5(5))*x+mp5(4))*x+mp5(3))*x+mp5(2))*x+mp5(1)
-         pd=((((mq5(6)*x+mq5(5))*x+mq5(4))*x+mq5(3))*x+mq5(2))*x+1
-         dpn=(((5*mp5(6)*x+4*mp5(5))*x+3*mp5(4))*x+2*mp5(3))*x+mp5(2)
-         dpd=(((5*mq5(6)*x+4*mq5(5))*x+3*mq5(4))*x+2*mq5(3))*x+mq5(2)
-         rpd=1/pd;ff=pn*rpd;fd=(dpn-ff*dpd)*rpd
-         q=sqrt(yv);g=yv*ff+laa(l)
-         f=1/(q*g-ltn(l))
-         fv(l,i)=f
-         f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
+   do rg=1,2
+      lo=merge(mb+1,mc+1,rg==1);hi=merge(mc,m,rg==1);np=merge(4,n8,rg==1)
+      do i=1,np
+         ui=merge(u4(min(i,4)),u8(i),rg==1)
+         do l=lo,hi
+            x=lc(l)+lel(l)*ui
+            z=x*x
+            ser=((c7(1)+x*c7(2))+z*(c7(3)+x*c7(4)))+z*z*((c7(5)+x*c7(6))+z*(c7(7)+x*c7(8)))
+            ser1=((c7(2)+x*2*c7(3))+z*(3*c7(4)+x*4*c7(5)))+z*z*((5*c7(6)+x*6*c7(7))+z*7*c7(8))
+            yv=ly0(l)+lbb(l)*x*ser;y1=lbb(l)*(ser+x*ser1)
+            pn=((((mp5(6)*x+mp5(5))*x+mp5(4))*x+mp5(3))*x+mp5(2))*x+mp5(1)
+            pd=((((mq5(6)*x+mq5(5))*x+mq5(4))*x+mq5(3))*x+mq5(2))*x+1
+            dpn=(((5*mp5(6)*x+4*mp5(5))*x+3*mp5(4))*x+2*mp5(3))*x+mp5(2)
+            dpd=(((5*mq5(6)*x+4*mq5(5))*x+3*mq5(4))*x+2*mq5(3))*x+mq5(2)
+            rpd=1/pd;ff=pn*rpd;fd=(dpn-ff*dpd)*rpd
+            q=sqrt(yv);g=yv*ff+laa(l)
+            f=1/(q*g-ltn(l))
+            fv(l,i)=f
+            f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
+         enddo
       enddo
    enddo
-   ! 7. Moments (rect_ratio's order), the root, rotate's series (|h| < 1/4).
-   do l=1,m
-      el=lel(l)
-      q0=(w4(1)*f1v(l,1)+w4(3)*f1v(l,3))+(w4(2)*f1v(l,2)+w4(4)*f1v(l,4))
-      q1=(w4(1)*(el*u4(1)*f1v(l,1)+fv(l,1))+w4(3)*(el*u4(3)*f1v(l,3)+fv(l,3))) &
-         +(w4(2)*(el*u4(2)*f1v(l,2)+fv(l,2))+w4(4)*(el*u4(4)*f1v(l,4)+fv(l,4)))
-      q2=(w4(1)*(el*u4(1))*((el*u4(1))*f1v(l,1)+2*fv(l,1))+w4(3)*(el*u4(3))*((el*u4(3))*f1v(l,3)+2*fv(l,3))) &
-         +(w4(2)*(el*u4(2))*((el*u4(2))*f1v(l,2)+2*fv(l,2))+w4(4)*(el*u4(4))*((el*u4(4))*f1v(l,4)+2*fv(l,4)))
-      q0=fv(l,3)-fv(l,4)-el*q0
-      q1=el*(fv(l,3)+fv(l,4))-el*q1
-      q2=el*el*(fv(l,3)-fv(l,4))-el*q2
-      dd=q1/q0;ldd(l)=dd;lde(l)=abs(q2/q0-dd*dd)
+   ! 7. Moments in rect_ratio's order (4-point: nodes and ends weighted;
+   !    8-node: the interior nodes, ends as fb, fa), the root and its error.
+   do rg=1,2
+      lo=merge(1,mb+1,rg==1);hi=merge(ma,mc,rg==1)
+      do l=lo,hi
+         el=lel(l)
+         q0=(w4(1)*f1v(l,1)+w4(3)*f1v(l,3))+(w4(2)*f1v(l,2)+w4(4)*f1v(l,4))
+         q1=(w4(1)*(el*u4(1)*f1v(l,1)+fv(l,1))+w4(3)*(el*u4(3)*f1v(l,3)+fv(l,3))) &
+            +(w4(2)*(el*u4(2)*f1v(l,2)+fv(l,2))+w4(4)*(el*u4(4)*f1v(l,4)+fv(l,4)))
+         q2=(w4(1)*(el*u4(1))*((el*u4(1))*f1v(l,1)+2*fv(l,1))+w4(3)*(el*u4(3))*((el*u4(3))*f1v(l,3)+2*fv(l,3))) &
+            +(w4(2)*(el*u4(2))*((el*u4(2))*f1v(l,2)+2*fv(l,2))+w4(4)*(el*u4(4))*((el*u4(4))*f1v(l,4)+2*fv(l,4)))
+         q0=fv(l,3)-fv(l,4)-el*q0
+         q1=el*(fv(l,3)+fv(l,4))-el*q1
+         q2=el*el*(fv(l,3)-fv(l,4))-el*q2
+         dd=q1/q0;ldd(l)=dd;lde(l)=abs(q2/q0-dd*dd)
+      enddo
+   enddo
+   do rg=1,2
+      lo=merge(ma+1,mc+1,rg==1);hi=merge(mb,m,rg==1)
+      do l=lo,hi
+         el=lel(l)
+         q0=0;q1=0;q2=0;t0=0;t1=0;t2=0
+         do i=1,n8-3,2
+            x=el*u8(i)
+            q0=q0+w8(i)*f1v(l,i)
+            q1=q1+w8(i)*(x*f1v(l,i)+fv(l,i))
+            q2=q2+w8(i)*x*(x*f1v(l,i)+2*fv(l,i))
+            x=el*u8(i+1)
+            t0=t0+w8(i+1)*f1v(l,i+1)
+            t1=t1+w8(i+1)*(x*f1v(l,i+1)+fv(l,i+1))
+            t2=t2+w8(i+1)*x*(x*f1v(l,i+1)+2*fv(l,i+1))
+         enddo
+         q0=fv(l,n8-1)-fv(l,n8)-el*(q0+t0)
+         q1=el*(fv(l,n8-1)+fv(l,n8))-el*(q1+t1)
+         q2=el*el*(fv(l,n8-1)-fv(l,n8))-el*(q2+t2)
+         dd=q1/q0;ldd(l)=dd;lde(l)=abs(q2/q0-dd*dd)
+      enddo
+   enddo
+   ! 7a. Trig lists: the root and rotate's series (|h| < 1/4: |dd| < L <= pi/8).
+   do l=1,mb
+      dd=ldd(l)
       lx(l)=lc(l)+dd
       p=dd/2;q=-p*p;e2t=q*q;e4t=e2t*e2t
       si=p*(1+q*(((rf(3)+q*rf(5))+e2t*(rf(7)+q*rf(9)))+e4t*(rf(11)+q*rf(13))))
@@ -925,14 +1023,14 @@ contains
       lh0(l)=lhs(l);lc0(l)=lhc(l)
       lhs(l)=lh0(l)*co+lc0(l)*si;lhc(l)=lc0(l)*co-lh0(l)*si
    enddo
-   ! 7b. X cases: v = sqrt(X) at the root and sin, cos of v/2 (fast_accept
+   ! 7b. X lists: v = sqrt(X) at the root and sin, cos of v/2 (fast_accept
    !     kind 0; X > 0 for an ellipse, else solve_chunk).
-   do l=ma+1,m
+   do l=mb+1,m
       lx(l)=lc(l)+ldd(l)
       y=sqrt(abs(lx(l)))/2
       lyr(l)=(pio2_hi-y)+pio2_lo;lc(l)=y
    enddo
-   do l=ma+1,m
+   do l=mb+1,m
       y=merge(lyr(l),lc(l),lc(l)>pio2_hi/2)
       z=y*y;zw=z*z;zv=zw*zw
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
@@ -984,46 +1082,6 @@ contains
       statc(j)=merge(2,0,lde(l)>1e-8_dp*lrb(l)*lel(l))
       if(hv(ix(l))<1e-4_dp)halfc(j)=1                    ! nearly collinear (geometry's half flag)
    enddo
-   contains
-   ! Internal copies of table_ve and the coarse rcbrt, so the compiler
-   ! inlines them in the starter loop.
-   pure real(dp) function lt_ve(tau,s,sc,one) result(v)
-      real(dp),intent(in)::tau,s,sc
-      logical,intent(in)::one
-      integer::side
-      real(dp)::u,wt(4),ws(4),r(4)
-      integer::i,j
-      v=0;side=merge(1,2,one)
-      u=min(sign(1-sqrt(1-abs(tau)),tau),tabe_z1)
-      if(.not.(u>=tabe_z0.and.s>=0.and.s<=1))return
-      u=(u-tabe_z0)*((tabe_nt-1)/(tabe_z1-tabe_z0))
-      i=min(max(int(u)-1,0),tabe_nt-4);call lg4(u-i,wt)
-      u=s*(tabe_ns-1)
-      j=min(max(int(u)-1,0),tabe_ns-4);call lg4(u-j,ws)
-      ! Four independent column sums, then one combination (short chains).
-      r=wt(1)*tabe(i+1,j+1:j+4,side)+wt(2)*tabe(i+2,j+1:j+4,side)+wt(3)*tabe(i+3,j+1:j+4,side)+wt(4)*tabe(i+4,j+1:j+4,side)
-      u=(ws(1)*r(1)+ws(2)*r(2))+(ws(3)*r(3)+ws(4)*r(4))
-      v=merge(pi-s*sc*u,sqrt(max(u*sc,0._dp)),one)
-      if(.not.(v>0.and.v<pi))v=0
-   end function
-   pure real(dp) function lcbrt(x) result(y)
-      real(dp),intent(in)::x
-      real(dp)::w,r
-      if(.not.(ieee64.and.x>=tiny(x).and.x<=huge(x)))then
-         y=cbrt_c(x);return
-      endif
-      y=transfer(transfer(x,0_int64)/3+3071306045661749710_int64,y)
-      w=1/y;r=(x*w)*(w*w)
-      y=y*(1+2*r)/(2+r)
-   end function
-   pure subroutine lg4(p,w)
-      real(dp),intent(in)::p
-      real(dp),intent(out)::w(4)
-      real(dp)::p0,p1,p2,p3
-      p0=p;p1=p-1;p2=p-2;p3=p-3
-      w(1)=-(1._dp/6)*(p1*p2)*p3;w(2)=.5_dp*(p0*p2)*p3
-      w(3)=-.5_dp*(p0*p1)*p3;w(4)=(1._dp/6)*(p0*p1)*p2
-   end subroutine
    end subroutine lean_chunk
 
 
