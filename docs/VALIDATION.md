@@ -1089,3 +1089,41 @@ Truth sets, batch (interleaved, best of 9 × 3):
 | Both tabe sides' cube roots without a branch | No gain (81–82 ns) |
 
 **Flag finding.** `-fno-trapping-math` vectorizes the same code without the rewrite, with identical results. Passed through `CMAKE_Fortran_FLAGS` it had no effect, because the target options add `-fno-fast-math` after it, which turns trapping math back on (that is why the October test of the flag found no gain). The library keeps the shared `-O3 -fno-fast-math`.
+
+### Follow-up: all ellipses off the near window, vectorized starter (2026-11-30)
+
+**Changes.**
+- **tau < -0.6:** these ellipses now take `lean_chunk` too, with the general path's starters (`tabe`; `long_d` below -0.9, which returns d = pi-v directly, so the starter now outputs the rectangle coordinate and the pi-v flag itself) and its 8-node Gauss-Legendre rule at R/4. Cases are packed into four lists: trig or X series, each with the easy or the 8-node rule.
+- **Starter arithmetic in vector loops:** `table_ve`'s arithmetic (the tau grid coordinate, both cubic Lagrange weight sets, both sides' cube roots, the final transform) now runs in vector loops; only the 16 table reads are scalar. The cube roots' bit estimate divides the bit pattern by 3 in double, since NEON has no 64-bit integer divide. This changes the estimate's last bits only; one Halley step follows, as before.
+
+**Timing**, M1 Pro. Comparison repository gateway (`lb_run`, as MATLAB calls it), one thread, best of 5 interleaved rounds × 2, ns per case. Baseline: comparison `main` with the 2026-11-28 originals (EXCALI #29), without #28.
+
+| Set (cases) | EXCALI batch before → after | ivLam | v1 serial | v1 vector |
+|---|---|---|---|---|
+| zero_rev cases v1 solves (60,266) | 142.6 → 69.7 | 206 | 110–113 | 97 |
+| zero_rev (100,000) | 149.8 → 113.6 | 198–202 | 114–117 | 97–99 |
+| harness_mixed (3,000) | 121.4 → 115.7 | 187 | 115 | 96–97 |
+| adversarial (4,771) | 166.1 → 160.4 | 138 | 107–108 | 92 |
+| multirev (10,000) | 183.6 → 186.8 | 268 | — | — |
+
+- **Solved cases:** v1 solves 60% of zero_rev, 55% of harness_mixed, 29% of adversarial and no multirev cases, at a maximum error of 0.69. ivLam solves 97% of zero_rev and 63% of adversarial. EXCALI solves all of them.
+- **Multirev:** the change is noise. The scalar column, which runs the unchanged `excali_one`, moved by the same 5%.
+
+Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns: the current path (`solve_chunk` only), the first `lean_chunk` (tau >= -0.6), + tau < -0.6, + vectorized starter.
+
+| Set | solve_chunk | first lean | + tau < -0.6 | + vector starter |
+|---|---|---|---|---|
+| zero_rev | 142.4 | 131.4 | 128.5 | 127.7 |
+| adversarial | 187.6 | 200.4 | 195.8 | 198.7 |
+| harness_mixed | 111.3 | 114.0 | 116.0 | 116.7 |
+
+- **Cases v1 solves:** the vectorized starter alone takes them from 81–83 to 69–71 ns, in file order and shuffled.
+- **Mixed sets:** in this harness, adversarial (+11) and harness_mixed (+5) are still slower than `solve_chunk` alone.
+- **Why:** their remaining fallbacks are hyperbolas (42% of adversarial's zero-revolution cases, 56% of harness_mixed's) and the near window (about 10%). These run the lean front end before `solve_chunk`.
+- **In the gateway** the same two sets come out 5–6 ns faster: unshuffled and unchunked, so the measurements disagree; the order and blocking of cases matter here.
+
+**Accuracy.**
+- **Statuses and half flags:** identical to `excali_one` on every set (12 sets, about 370,000 cases).
+- **Quad velocity reference:** zero_rev p50/p90/p99 1.7/9.3/843 eps (`solve_chunk`: 1.7/9.1/841). Mean 117.8 eps (124.6). Differences go both ways (1,628 cases worse by over 2×, 1,521 better).
+- **Linux x86-64** (Docker gcc:14, emulated; outputs scored against the same quad reference): `lean_chunk` and `solve_chunk` agree in every percentile and in the mean (zero_rev mean 111.33/111.34 eps).
+- **CTest:** EXCALI 4/4 with and without OpenMP; OpenMP output bit-identical to serial. Comparison native suite: 9/9.

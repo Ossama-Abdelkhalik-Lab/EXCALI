@@ -710,16 +710,17 @@ contains
    end subroutine solve_chunk
 
    ! The common case in excali_batch: zero-revolution ellipses off the
-   ! near-parabolic window with tau >= -0.6, any transfer plane geometry
-   ! defines (half = 1 below |sin(theta)| = 1e-4 as in geometry). Their tabe
-   ! starter is within 0.14% of the bound, so the easy 4-point rule at R/64
-   ! is final: in v or pi-v (kinds 1, 2), or in the X series below xser
-   ! (kind 0). The formulas are the stages' (geometry, zero_rev_start,
-   ! fast_coordinate, rect_ratio, fast_accept, velocities), evaluated
-   ! across the chunk in vectorizable loops; results match solve_chunk to
-   ! rounding, statuses and half flags exactly. ok(j) false hands case j
-   ! to solve_chunk (other conics, multiple revolutions, tau < -0.6, the
-   ! near window, invalid input, collinear points).
+   ! near-parabolic window, in any transfer plane geometry defines (half =
+   ! 1 below |sin(theta)| = 1e-4 as in geometry). Starters as in
+   ! zero_rev_start (tabe, long_d below tau = -0.9), rectangles as in
+   ! fast_coordinate: the easy 4-point rule at R/64 for tau >= -0.6, else 8
+   ! Gauss-Legendre nodes at R/4, in v or pi-v (kinds 1, 2) or the X series
+   ! below xser (kind 0). The formulas are the stages' (geometry,
+   ! zero_rev_start, fast_coordinate, rect_ratio, fast_accept, velocities),
+   ! evaluated across the chunk in vectorizable loops; results match
+   ! solve_chunk to rounding, statuses and half flags exactly. ok(j) false
+   ! hands case j to solve_chunk (hyperbolas, the near window, multiple
+   ! revolutions, invalid input, collinear points).
    subroutine lean_chunk(nc,r1,r2,tofc,dirc,nrev,v1,v2,statc,halfc,ok)
    integer,intent(in)::nc,dirc(nc),nrev(nc)
    real(dp),intent(in)::r1(3,nc),r2(3,nc),tofc(nc)
