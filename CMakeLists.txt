@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.20)
 project(EXCALI VERSION 0.1.0 LANGUAGES Fortran)
 enable_testing()
 option(EXCALI_OPENMP "Enable OpenMP over independent original batch cases" ON)
+# Extra Fortran flags, appended after each library's own (-O3
+# -ffree-line-length-none -fno-fast-math). CMAKE_Fortran_FLAGS come first
+# on the command line, so -fno-fast-math silently resets any flag there that
+# -ffast-math controls (e.g. -fno-trapping-math); pass such flags here.
+set(EXCALI_EXTRA_FLAGS "" CACHE STRING "Fortran flags appended after every library's own")
+separate_arguments(EXCALI_EXTRA_FLAGS_LIST NATIVE_COMMAND "${EXCALI_EXTRA_FLAGS}")
 if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     message(FATAL_ERROR "The original-kernel comparison currently requires GNU Fortran")
 endif()
@@ -9,7 +15,7 @@ add_library(excali src/excali_solver.f90)
 set_target_properties(excali PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 target_include_directories(excali PUBLIC "${CMAKE_BINARY_DIR}/modules")
-target_compile_options(excali PRIVATE -O3 -ffree-line-length-none -fno-fast-math)
+target_compile_options(excali PRIVATE -O3 -ffree-line-length-none -fno-fast-math ${EXCALI_EXTRA_FLAGS_LIST})
 # Namespaced generated copies of the one imported source (original/excali_v1.F90):
 # serial and vectorized (-DEXCALI_VECTOR) builds; the imported file stays unchanged.
 foreach(pair ser vect)
@@ -27,7 +33,7 @@ add_library(excali_v1 "${CMAKE_BINARY_DIR}/excali_v1_ser.F90" "${CMAKE_BINARY_DI
 set_target_properties(excali_v1 PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINARY_DIR}/original_modules")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/original_modules")
 target_include_directories(excali_v1 PUBLIC "${CMAKE_BINARY_DIR}/original_modules")
-target_compile_options(excali_v1 PRIVATE -O3 -ffree-line-length-none -fno-fast-math)
+target_compile_options(excali_v1 PRIVATE -O3 -ffree-line-length-none -fno-fast-math ${EXCALI_EXTRA_FLAGS_LIST})
 set_source_files_properties("${CMAKE_BINARY_DIR}/excali_v1_ser.F90" PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-slp-vectorize")
 set_source_files_properties("${CMAKE_BINARY_DIR}/excali_v1_vect.F90" PROPERTIES COMPILE_OPTIONS "-fno-trapping-math;-DEXCALI_VECTOR")
 # EXCALI v0 (original/excali_v0.F90) as a plain library: its MEX gateway is
@@ -37,7 +43,7 @@ set_target_properties(excali_v0 PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BIN
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/v0_modules")
 target_include_directories(excali_v0 PUBLIC "${CMAKE_BINARY_DIR}/v0_modules")
 target_compile_definitions(excali_v0 PRIVATE EXCALI_V0_STANDALONE)
-target_compile_options(excali_v0 PRIVATE -O3 -ffree-line-length-none -fno-fast-math)
+target_compile_options(excali_v0 PRIVATE -O3 -ffree-line-length-none -fno-fast-math ${EXCALI_EXTRA_FLAGS_LIST})
 if(EXCALI_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS Fortran)
     target_link_libraries(excali_v1 PUBLIC OpenMP::OpenMP_Fortran)
@@ -66,6 +72,7 @@ set_target_properties(excali_c PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINA
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/c_modules")
 target_include_directories(excali_c PUBLIC "${CMAKE_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/c_modules")
 target_compile_options(excali_c PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:-O3 -ffree-line-length-none -fno-fast-math>)
+target_compile_options(excali_c PRIVATE "$<$<COMPILE_LANGUAGE:Fortran>:${EXCALI_EXTRA_FLAGS_LIST}>")
 if(EXCALI_OPENMP)
     target_compile_options(excali_c PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:${OpenMP_Fortran_FLAGS}>)
     target_link_libraries(excali_c PUBLIC OpenMP::OpenMP_Fortran)
