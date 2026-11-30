@@ -10,15 +10,17 @@ set_target_properties(excali PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINARY
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 target_include_directories(excali PUBLIC "${CMAKE_BINARY_DIR}/modules")
 target_compile_options(excali PRIVATE -O3 -ffree-line-length-none -fno-fast-math)
-# Namespaced generated copies; the imported files stay unchanged.
+# Namespaced generated copies of the one imported source (original/excali_v1.F90):
+# serial and vectorized (-DEXCALI_VECTOR) builds; the imported file stays unchanged.
 foreach(pair ser vect)
-    file(READ "${CMAKE_SOURCE_DIR}/original/excali_v1_${pair}.F90" source)
+    file(READ "${CMAKE_SOURCE_DIR}/original/excali_v1.F90" source)
     if(pair STREQUAL "ser")
         set(module excali_v1_serial)
     else()
         set(module excali_v1_vector)
     endif()
-    string(REPLACE rect_mod_fast "${module}" source "${source}")
+    string(REGEX REPLACE "(^|\n)module excali\n" "\\1module ${module}\n" source "${source}")
+    string(REPLACE "end module excali" "end module ${module}" source "${source}")
     file(WRITE "${CMAKE_BINARY_DIR}/excali_v1_${pair}.F90" "${source}")
 endforeach()
 add_library(excali_v1 "${CMAKE_BINARY_DIR}/excali_v1_ser.F90" "${CMAKE_BINARY_DIR}/excali_v1_vect.F90" adapters/excali_v1_adapter.f90)
@@ -27,7 +29,7 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/original_modules")
 target_include_directories(excali_v1 PUBLIC "${CMAKE_BINARY_DIR}/original_modules")
 target_compile_options(excali_v1 PRIVATE -O3 -ffree-line-length-none -fno-fast-math)
 set_source_files_properties("${CMAKE_BINARY_DIR}/excali_v1_ser.F90" PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-slp-vectorize")
-set_source_files_properties("${CMAKE_BINARY_DIR}/excali_v1_vect.F90" PROPERTIES COMPILE_OPTIONS "-fno-trapping-math")
+set_source_files_properties("${CMAKE_BINARY_DIR}/excali_v1_vect.F90" PROPERTIES COMPILE_OPTIONS "-fno-trapping-math;-DEXCALI_VECTOR")
 # EXCALI v0 (original/excali_v0.F90) as a plain library: its MEX gateway is
 # excluded by -DEXCALI_V0_STANDALONE.
 add_library(excali_v0 original/excali_v0.F90 adapters/excali_v0_adapter.f90)
