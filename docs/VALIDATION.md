@@ -1032,3 +1032,60 @@ The rectangle stage alone went from 41 to 26 ns.
 | Unit vectors by one reciprocal | Geometry −2 ns; flips 7 adversarial statuses and doubles the worst adversarial velocity error |
 | One reciprocal per node for 1/sin v, 1/(qg-t) and 1/q | Rectangle 27 → 31 ns (slower, as in October) |
 | Division-free cube root in the starter | No change |
+
+## Vectorized batch path for common ellipses (2026-11-30)
+
+**Change.** `excali_batch` sends the common case to a new routine, `lean_chunk`: zero-revolution ellipses off the near-parabolic window with `tau >= -0.6` (the cases the easy 4-point rule already covers). `solve_chunk` handles every other case, unchanged.
+- **Same formulas:** `lean_chunk` evaluates the stages' formulas (`geometry`, `zero_rev_start`, `fast_coordinate`, `rect_ratio` kinds 0/1/2, `fast_accept`, `velocities`) as structure-of-arrays loops over the 32-case block.
+- **Data layout:** there is no frame type and one short loop per stage. After the starter, the eligible cases are packed into contiguous arrays (trig-node cases first, X-series cases after).
+- **Vectorization under the default IEEE flags:** gfortran won't if-convert a branch that contains a division or square root while trapping math is on, and it sinks a `merge` arm computed only for that `merge` into such a branch. So every `merge` selects values already stored in arrays (candidates are computed in one loop and selected in the next). There is no `.or.` or nested `merge` in a vector loop, and no `max`/`min` (their NaN handling branches).
+- **Scalar loops:** only the input packing, the table reads (`tabe`), the case packing and the result scatter.
+
+**Why it is faster.** The general stages ran one case at a time through long dependent chains: geometry, starter, a rectangle with a reciprocal and a square root per node, then velocities. Vectorizing them halved the work per case. The eligible cases went from 128 to 64 ns. Only the starter's table reads and the packing remain scalar.
+
+**Timing** (M1 Pro, OpenMP off, best of 3; ns per case):
+
+60,266 zero-revolution ellipses EXCALI v1 solves (from the zero_rev truth set):
+
+| | Single | Batch |
+|---|---|---|
+| EXCALI before | 147 | 125 |
+| EXCALI after | 147 | 81 |
+| EXCALI v1 serial kernel | 149–153 | 108–111 |
+| EXCALI v1 vector kernel | 152–157 | 92–94 |
+
+Truth sets, batch (interleaved, best of 9 × 3):
+
+| Set | Before | After |
+|---|---|---|
+| zero_rev | 142 | 130 |
+| sweep_zero | 137 | 122 |
+| harness_mixed | 110 | 113 |
+| multirev | 179 | 180 |
+| adversarial | 187 | 199 |
+
+- **Mixed sets:** the two that get slower pay for the lean front end on cases that then fall back (hyperbolas; ellipses with tau < -0.6, which are common in adversarial).
+- **Multiple revolutions:** those cases skip `lean_chunk` entirely.
+- **Single solves:** unchanged (`excali_one`).
+
+**Accuracy.**
+- **Statuses and half flags:** identical between batch and `excali_one` on every set (zero_rev, adversarial, harness_mixed, sweep_zero, dev, infeasible, multirev, sweep_multi, tiny, kinds, fold, mstress2; about 370,000 cases).
+- **New reference:** a quad-precision velocity reference (geometry, root of `T(v) = t` and Lagrange f,g in real128 from the exact double inputs) for zero-revolution ellipses. Errors before → after, in eps:
+  - zero_rev: p50 1.7 → 1.7, p90 9.1 → 9.2, p99 841 → 838.
+  - Mean error: 124.6 → 117.6.
+  - The differences go both ways (1,349 cases worse by over 2×, 1,272 better), so they are rounding differences.
+  - The heavy tail is the problems' own conditioning and is the same for both.
+- **Velocity formulas kept:** unit vectors by division, `q = (1 - rs)/(1 + sqrt(rs))` beyond a factor 2 in radius, radial/transverse velocities.
+- **Linux x86-64** (Docker gcc:14, emulated; correctness only): statuses and half flags identical; velocities within rounding of the general stages.
+- **CTest:** 4/4 with and without OpenMP; OpenMP output bit-identical to serial.
+
+**Tried and not kept:**
+
+| Change | Result |
+|---|---|
+| One long loop per block (no stage split) | 110–120 ns on the eligible cases (out-of-order overlap limited, nothing vectorized) |
+| Stage loops with indirect indexing (no packing) | Nothing vectorizes; 105 ns on the eligible cases |
+| Unit vectors and ratios by reciprocal | −6 ns, but up to 5× the error near transfer angles of 0 and 180 degrees (cs, ss cancel) |
+| Both tabe sides' cube roots without a branch | No gain (81–82 ns) |
+
+**Flag finding.** `-fno-trapping-math` vectorizes the same code without the rewrite, with identical results. Passed through `CMAKE_Fortran_FLAGS` it had no effect, because the target options add `-fno-fast-math` after it, which turns trapping math back on (that is why the October test of the flag found no gain). The library keeps the shared `-O3 -fno-fast-math`.
