@@ -1,18 +1,23 @@
-! EXCALI v1 (vectorized): Lambert solver, elliptic single-revolution transfers.
+! ExCALI: Lambert solver, elliptic zero-revolution transfers.
 !   1. guess: z from a precomputed 64 x 32 lookup table (Taylor step near z = 0)
 !   2. contour: one precomputed thin rectangle around the root, upper half only (symmetry),
 !      8 Gauss-Legendre points on the top edge + 1 point per side; root = ratio of two weighted sums
 !   3. one Newton correction; safety retry on the right rectangle if needed
-! Same code as contour_study/gauss_legendre_vect.F90. Compile with:
-!   gfortran -O3 -march=native -fno-trapping-math ... excali_v1_vect.F90 ...
-module rect_mod_fast
+! Batches go through solve_block (NBLK problems side by side); a single problem (Q = 1, or a block
+! remainder of one) goes through solve_one, the same method as scalar code tuned for latency.
+! One source, two builds (-DEXCALI_VECTOR selects the vectorized variant):
+!   serial:     gfortran -cpp -O3 -fno-tree-vectorize -fno-tree-slp-vectorize ... excali.F90 ...
+!   vectorized: gfortran -cpp -O3 -march=native -fno-trapping-math -DEXCALI_VECTOR ... excali.F90 ...
+module excali
     implicit none
     integer, parameter :: dp = selected_real_kind(15, 307)
     real(dp), parameter :: pi = 3.1415926535897932384626433832795_dp
     real(dp), parameter :: sqrt2 = 1.4142135623730950488016887_dp
     real(dp), parameter :: c_tp = 0.4714045207910316829338962_dp
     real(dp), parameter :: z_max = 4.0_dp * pi**2
+#ifdef EXCALI_VECTOR
     real(dp), parameter :: pio2_hi = 1.5707963267948966_dp, pio2_lo = 6.123233995736766e-17_dp   ! pi/2 = hi + lo
+#endif
     logical :: initialized = .false.
     real(dp) :: nan_val
 
@@ -26,11 +31,15 @@ module rect_mod_fast
     real(dp) :: zg_tab(0:Nx_g-1, 0:Nv_g-1, 2)
     ! One-sqrt shortcut for sqrt(y) at contour points where y is nearly real and positive:
     ! if wr > r_1sqrt*|wi|, |y| = wr*sqrt(1 + (wi/wr)^2) is taken as wr (relative error < 1e-12)
-    ! (serial build only; compile with -DRECT_VECTOR for the vectorized build, which uses the
+    ! (serial build only; compile with -DEXCALI_VECTOR for the vectorized build, which uses the
     !  branch-free two-sqrt form so the contour loops vectorize across the block)
     real(dp), parameter :: r_1sqrt = 1.0e6_dp
     ! Number of problems solved side by side in solve_block
+#ifndef EXCALI_VECTOR
+    integer, parameter :: NBLK = 8
+#else
     integer, parameter :: NBLK = 32
+#endif
     ! Refuse r1 ~ r2 (transfer angle within ~0.06 deg of 0 or 360 deg), the problem's singularity,
     ! with the same rule as ivLam: sqrt(2)/2 - |tau| < tau_gap, tau = A/r12. Since
     ! sqrt(2)/2 - |tau| = y_end/(sqrt(2)*r12), the test is y_end < sqrt(2)*tau_gap*r12.
@@ -169,6 +178,7 @@ contains
         end do
     end subroutine build_guess
 
+#ifdef EXCALI_VECTOR
     ! sin(x) for |x| <= pi/2 by its Taylor series to x^21 (truncation < 4e-19), branch-free
     pure elemental real(dp) function sin_poly(x)
         real(dp), intent(in) :: x
@@ -180,6 +190,7 @@ contains
                  + x2*(-1.0_dp/121645100408832000.0_dp + x2*(1.0_dp/51090942171709440000.0_dp)))))))))))
     end function sin_poly
 
+#endif
     ! Ratio of the top-edge sums sum c_i Im(z_i f_i), sum c_i Im(f_i), f = 1/Phi = q3/G, for one node set
     pure subroutine top_sums(n, u_re, u_im, K_re, K_im, q_re, q_im, P_re, P_im, Pz_re, Pz_im, &
                              y_end, s2absA, A, mu_t, num, den)
@@ -194,8 +205,18 @@ contains
         do j = 1, n
             wr = y_end + s2absA * u_re(j)
             wi = s2absA * u_im(j)
+#ifndef EXCALI_VECTOR
+            if (wr > r_1sqrt * abs(wi)) then          ! y nearly real: |y| ~ wr, one sqrt
+                qr = 2.0_dp * wr
+                tt = 2.0_dp * sqrt(wr)
+            else
+                qr = sqrt(wr*wr + wi*wi) + wr
+                tt = sqrt(2.0_dp * qr)
+            end if
+#else
             qr = sqrt(wr*wr + wi*wi) + wr                ! branch-free so the loop vectorizes
             tt = sqrt(2.0_dp * qr)
+#endif
             qi = wi
             ar = wr*qr - wi*qi
             ai = wr*qi + wi*qr
@@ -259,9 +280,13 @@ contains
         end do
     end subroutine build_tile
 
-    subroutine rectsolution(R1, R2, dt, mu, H, V1, V2, Q)
+    ! Solves Q problems: positions R1(:,k) -> R2(:,k) in time dt(k), gravitational parameter mu.
+    ! H(:,k) gives the direction of motion of problem k (any vector on the side of the orbit normal; only the
+    ! sign of (R1 x R2) . H is used: positive = short way, under 180 deg; negative = long way).
+    ! Returns the velocities V1(:,k), V2(:,k); NaN when the problem has no solution.
+    subroutine excali_solve(R1, R2, dt, mu, H, V1, V2, Q)
         integer, intent(in) :: Q
-        real(dp), intent(in) :: R1(3,Q), R2(3,Q), dt(Q), mu, H(3)
+        real(dp), intent(in) :: R1(3,Q), R2(3,Q), dt(Q), mu, H(3,Q)
         real(dp), intent(out) :: V1(3,Q), V2(3,Q)
         integer :: k, nb
         real(dp) :: sqrt_mu, inv_sqrt_mu
@@ -275,10 +300,14 @@ contains
         ! long sqrt/division chains of independent problems overlap instead of running one at a time
         do k = 1, Q, NBLK
             nb = min(NBLK, Q - k + 1)
-            call solve_block(R1(:,k:k+nb-1), R2(:,k:k+nb-1), dt(k:k+nb-1), sqrt_mu, inv_sqrt_mu, H, &
+            if (nb == 1) then
+                call solve_one(R1(:,k), R2(:,k), dt(k), sqrt_mu, inv_sqrt_mu, H(:,k), V1(:,k), V2(:,k))
+                cycle
+            end if
+            call solve_block(R1(:,k:k+nb-1), R2(:,k:k+nb-1), dt(k:k+nb-1), sqrt_mu, inv_sqrt_mu, H(:,k:k+nb-1), &
                              V1(:,k:k+nb-1), V2(:,k:k+nb-1), nb)
         end do
-    end subroutine rectsolution
+    end subroutine excali_solve
 
     ! Contour tile for a root estimate zz: scaled end tiles near 0 / 4*pi^2, regular tiles elsewhere
     pure integer function pick_tile(zz)
@@ -336,7 +365,7 @@ contains
 
     subroutine solve_block(r1v, r2v, tof, sqrt_mu, inv_sqrt_mu, H, v1v, v2v, nb)
         integer, intent(in) :: nb
-        real(dp), intent(in)  :: r1v(3,nb), r2v(3,nb), tof(nb), sqrt_mu, inv_sqrt_mu, H(3)
+        real(dp), intent(in)  :: r1v(3,nb), r2v(3,nb), tof(nb), sqrt_mu, inv_sqrt_mu, H(3,nb)
         real(dp), intent(out) :: v1v(3,nb), v2v(3,nb)
 
         integer :: j, p, k2, is(NBLK), kt(NBLK)
@@ -347,9 +376,11 @@ contains
         real(dp) :: xg, vg, fx, fy
         real(dp), dimension(NBLK) :: dz_p, y_p, sy_p
         integer :: ig, jg
+#ifdef EXCALI_VECTOR
         real(dp) :: sh, ch, sq, sh2, ch2, Cg, Sg, yg, syg, x3, Phi, dPhi, xa
         real(dp) :: rinv, inv_sq, inv_sh2, inv_syg, inv_z, sqC, invC, dy
         real(dp) :: ssq, csq, S_ser, S_cf, dzv, znew, ynew
+#endif
         real(dp) :: f, gt, dg, inv_g
 
         ! Geometry
@@ -364,7 +395,7 @@ contains
             c1 = r1v(2,p)*r2v(3,p) - r1v(3,p)*r2v(2,p)
             c2 = r1v(3,p)*r2v(1,p) - r1v(1,p)*r2v(3,p)
             c3 = r1v(1,p)*r2v(2,p) - r1v(2,p)*r2v(1,p)
-            h_dot = c1*H(1) + c2*H(2) + c3*H(3)
+            h_dot = c1*H(1,p) + c2*H(2,p) + c3*H(3,p)
             dot12 = r1v(1,p)*r2v(1,p) + r1v(2,p)*r2v(2,p) + r1v(3,p)*r2v(3,p)
             ! r1*r2 + r1.r2 cancels for transfer angles near 180 deg; there use the equal form
             ! |r1 x r2|^2 / (r1*r2 - r1.r2), whose denominator is ~2*r1*r2
@@ -427,8 +458,18 @@ contains
             do p = 1, nb
                 wr = y_end(p) + s2absA(p) * tu_re(j, kt(p), is(p))
                 wi = s2absA(p) * tu_im(j, kt(p), is(p))
+#ifndef EXCALI_VECTOR
+                if (wr > r_1sqrt * abs(wi)) then          ! y nearly real: |y| ~ wr, one sqrt
+                    qr = 2.0_dp * wr
+                    tt = 2.0_dp * sqrt(wr)
+                else
+                    qr = sqrt(wr*wr + wi*wi) + wr
+                    tt = sqrt(2.0_dp * qr)
+                end if
+#else
                 qr = sqrt(wr*wr + wi*wi) + wr                ! branch-free so the loop vectorizes
                 tt = sqrt(2.0_dp * qr)
+#endif
                 qi = wi
                 ar = wr*qr - wi*qi
                 ai = wr*qi + wi*qr
@@ -464,8 +505,15 @@ contains
 
         end do
 
+#ifndef EXCALI_VECTOR
+        ! Single polish step for the whole block (branch-free)
+#else
         ! Single polish step for the whole block: written out inline (no call, no table) so it vectorizes
+#endif
         do p = 1, nb
+#ifndef EXCALI_VECTOR
+            call polish(z(p), y_end(p), s2absA(p), A(p), mu_t(p), dz_p(p), y_p(p), sy_p(p))
+#else
             sq = sqrt(z(p))
             ! sin, cos of x = sqrt(g)/4 in [0, pi/2] by odd polynomials (no table, so the loop vectorizes);
             ! cos x = sin(pi/2 - x) with pi/2 in two parts keeps full relative accuracy near z = 4*pi^2
@@ -510,6 +558,7 @@ contains
             ynew = yg + dy
             y_p(p) = merge(ynew, 1.0e-300_dp, ynew > 1.0e-300_dp)
             sy_p(p) = syg + 0.5_dp * dy * inv_syg
+#endif
         end do
 
         do p = 1, nb
@@ -537,6 +586,11 @@ contains
             gt = A(p) * sy_p(p) * inv_sqrt_mu
             dg = 1.0_dp - y_p(p) * inv_r2(p)
             inv_g = 1.0_dp / gt
+#ifndef EXCALI_VECTOR
+            if (bad(p) .or. abs(gt) < 1.0e-12_dp) inv_g = nan_val
+            v1v(:,p) = (r2v(:,p) - f*r1v(:,p)) * inv_g
+            v2v(:,p) = (dg*r2v(:,p) - r1v(:,p)) * inv_g
+#else
             inv_g = merge(nan_val, inv_g, bad(p))
             inv_g = merge(nan_val, inv_g, abs(gt) < 1.0e-12_dp)
             v1v(1,p) = (r2v(1,p) - f*r1v(1,p)) * inv_g       ! components written out: no inner loop
@@ -545,6 +599,140 @@ contains
             v2v(1,p) = (dg*r2v(1,p) - r1v(1,p)) * inv_g
             v2v(2,p) = (dg*r2v(2,p) - r1v(2,p)) * inv_g
             v2v(3,p) = (dg*r2v(3,p) - r1v(3,p)) * inv_g
+#endif
         end do
     end subroutine solve_block
-end module rect_mod_fast
+
+    ! One problem, latency first (excali_solve uses it for single problems and block remainders of one).
+    ! Same method as solve_block, written as straight scalar code: refused cases return at once, the contour
+    ! points always use the one-sqrt form where valid and two interleaved partial sums, and the polish uses
+    ! the table sincos in both builds.
+    subroutine solve_one(r1v, r2v, tof, sqrt_mu, inv_sqrt_mu, H, v1v, v2v)
+        real(dp), intent(in)  :: r1v(3), r2v(3), tof, sqrt_mu, inv_sqrt_mu, H(3)
+        real(dp), intent(out) :: v1v(3), v2v(3)
+        integer :: j, is, kt, k2, ig, jg
+        real(dp) :: r1_mag, r2_mag, r12, mu_t, A, s2absA, y_end, tp, z, z_new, num, den, num2, den2
+        real(dp) :: c1, c2, c3, h_dot, dot12, d12sq, y0, ry0, xg, vg, fx, fy
+        real(dp) :: wr, wi, qr, qi, tt, ar, ai, br, bi, cr, ci, dr, di, inv_d
+        real(dp) :: dz, y, sy, f, gt, dg, inv_g
+
+        r1_mag = sqrt(r1v(1)*r1v(1) + r1v(2)*r1v(2) + r1v(3)*r1v(3))
+        r2_mag = sqrt(r2v(1)*r2v(1) + r2v(2)*r2v(2) + r2v(3)*r2v(3))
+        r12 = r1_mag + r2_mag
+        mu_t = tof * sqrt_mu
+        c1 = r1v(2)*r2v(3) - r1v(3)*r2v(2)
+        c2 = r1v(3)*r2v(1) - r1v(1)*r2v(3)
+        c3 = r1v(1)*r2v(2) - r1v(2)*r2v(1)
+        h_dot = c1*H(1) + c2*H(2) + c3*H(3)
+        dot12 = r1v(1)*r2v(1) + r1v(2)*r2v(2) + r1v(3)*r2v(3)
+        if (dot12 < 0.0_dp) then
+            A = (c1*c1 + c2*c2 + c3*c3) / (r1_mag*r2_mag - dot12)
+        else
+            A = r1_mag*r2_mag + dot12
+        end if
+        A = sqrt(max(0.0_dp, A))
+        if (h_dot < 0.0_dp) A = -A
+        d12sq = (r1v(1)-r2v(1))**2 + (r1v(2)-r2v(2))**2 + (r1v(3)-r2v(3))**2
+        s2absA = sqrt2 * abs(A)
+        y_end = d12sq / (r12 + s2absA)
+        if (A > 0.0_dp) then
+            is = 1
+            y0 = y_end
+        else
+            is = 2
+            y0 = r12 + s2absA
+        end if
+        ry0 = sqrt(y0)
+        tp = (c_tp * y0 * ry0 + A * ry0) * inv_sqrt_mu
+        if (tof < tp .or. abs(A) < 1.0e-12_dp .or. y_end < sqrt2 * tau_gap * r12) then
+            v1v = nan_val                                  ! refused: no work
+            v2v = nan_val
+            return
+        end if
+
+        ! Guess (as solve_block)
+        xg = sqrt(y_end / r12) * (Nx_g - 1)
+        vg = sqrt(min(1.0_dp, tp / tof)) * (Nv_g - 1)
+        ig = min(Nx_g - 2, int(xg))
+        jg = min(Nv_g - 2, int(vg))
+        fx = xg - ig
+        fy = vg - jg
+        z = (1.0_dp - fy) * ((1.0_dp - fx) * zg_tab(ig, jg, is) + fx * zg_tab(ig + 1, jg, is)) &
+          + fy * ((1.0_dp - fx) * zg_tab(ig, jg + 1, is) + fx * zg_tab(ig + 1, jg + 1, is))
+        if (z < z_thr) z = (mu_t - sqrt_mu * tp) &
+            / (0.125_dp * A * ry0 + 0.025_dp * sqrt2 * y0 * ry0 + 0.0625_dp * sqrt2 * A * A / ry0)
+        if (.not. (z > 0.0_dp)) z = 1.0e-300_dp
+        z = min(z_max * (1.0_dp - 1.0e-16_dp), z)
+        kt = pick_tile(z)
+
+        ! Contour: two partial sums (even / odd points) so the additions do not form one long chain
+        num = 0.0_dp; den = 0.0_dp; num2 = 0.0_dp; den2 = 0.0_dp
+        do j = 1, NP
+            wr = y_end + s2absA * tu_re(j, kt, is)
+            wi = s2absA * tu_im(j, kt, is)
+            if (wr > r_1sqrt * abs(wi)) then
+                qr = 2.0_dp * wr
+                tt = 2.0_dp * sqrt(wr)
+            else
+                qr = sqrt(wr*wr + wi*wi) + wr
+                tt = sqrt(2.0_dp * qr)
+            end if
+            qi = wi
+            ar = wr*qr - wi*qi
+            ai = wr*qi + wi*qr
+            br = ar*tK_re(j, kt) - ai*tK_im(j, kt)
+            bi = ar*tK_im(j, kt) + ai*tK_re(j, kt)
+            cr = A*qr - tt*mu_t
+            ci = A*qi
+            dr = br + cr*tq_re(j, kt) - ci*tq_im(j, kt)
+            di = bi + cr*tq_im(j, kt) + ci*tq_re(j, kt)
+            inv_d = tt / (dr*dr + di*di + 1.0e-300_dp)
+            if (mod(j, 2) == 1) then
+                num = num + (tWz_im(j, kt)*dr - tWz_re(j, kt)*di) * inv_d
+                den = den + (tW_im(j, kt)*dr - tW_re(j, kt)*di) * inv_d
+            else
+                num2 = num2 + (tWz_im(j, kt)*dr - tWz_re(j, kt)*di) * inv_d
+                den2 = den2 + (tW_im(j, kt)*dr - tW_re(j, kt)*di) * inv_d
+            end if
+        end do
+        z_new = tile_c(kt) + (num + num2) / (den + den2)
+        if (z_new == z_new .and. z_new > tile_a(kt) .and. z_new < tile_b(kt)) then
+            z = z_new
+        else if (z_new > 0.0_dp .and. z_new < z_max) then
+            k2 = pick_tile(z_new)                           ! guess chose the wrong tile (rare): one retry
+            if (k2 /= kt) then
+                call top_sums(NP, tu_re(:, k2, is), tu_im(:, k2, is), tK_re(:, k2), tK_im(:, k2), &
+                              tq_re(:, k2), tq_im(:, k2), tW_re(:, k2), tW_im(:, k2), tWz_re(:, k2), tWz_im(:, k2), &
+                              y_end, s2absA, A, mu_t, num, den)
+                z_new = tile_c(k2) + num / den
+                if (z_new == z_new .and. z_new > tile_a(k2) .and. z_new < tile_b(k2)) then
+                    z = z_new
+                    kt = k2
+                end if
+            end if
+        end if
+
+        call polish(z, y_end, s2absA, A, mu_t, dz, y, sy)
+        if (abs(dz) > 1.0e-3_dp * (tile_b(kt) - tile_a(kt))) then   ! tile held no root (rare)
+            k2 = pick_tile(z + dz)
+            if (k2 /= kt) then
+                call top_sums(NP, tu_re(:, k2, is), tu_im(:, k2, is), tK_re(:, k2), tK_im(:, k2), &
+                              tq_re(:, k2), tq_im(:, k2), tW_re(:, k2), tW_im(:, k2), tWz_re(:, k2), tWz_im(:, k2), &
+                              y_end, s2absA, A, mu_t, num, den)
+                z_new = tile_c(k2) + num / den
+                if (z_new == z_new .and. z_new > tile_a(k2) .and. z_new < tile_b(k2)) then
+                    z = z_new
+                    call polish(z, y_end, s2absA, A, mu_t, dz, y, sy)
+                end if
+            end if
+        end if
+
+        f = 1.0_dp - y / r1_mag
+        dg = 1.0_dp - y / r2_mag
+        gt = A * sy * inv_sqrt_mu
+        inv_g = 1.0_dp / gt
+        if (abs(gt) < 1.0e-12_dp) inv_g = nan_val
+        v1v = (r2v - f*r1v) * inv_g
+        v2v = (dg*r2v - r1v) * inv_g
+    end subroutine solve_one
+end module excali
