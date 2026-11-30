@@ -118,14 +118,14 @@
       !
       ! k=2 is pi-v (used when v > 3pi/4, or d < pi/4 from long_d); k=-2 is
       ! xi=wb-w.
-      pure subroutine zero_rev_start(g,k,x,wb,fin,near)
+      pure subroutine zero_rev_start(g,k,x,wb,fin,near,easy)
          type(frame),intent(in)::g
          integer,intent(out)::k
          real(dp),intent(out)::x,wb
-         logical,intent(out)::fin,near
+         logical,intent(out)::fin,near,easy
          real(dp)::tp,u,tau,dc,sl,sw,r0,r1,dt
          tp=sqrt(g%y0)*(g%y0*sqrt2/3+g%a)
-         k=0;x=0;wb=0;fin=.false.;near=.false.
+         k=0;x=0;wb=0;fin=.false.;near=.false.;easy=.false.
          if(abs(g%t-tp)<=4*epsilon(tp)*tp)return    ! parabola
          ! The series window. It must reach u = 0.99 on the hyperbolic side,
          ! where tabh ends; its second-order starter is within 0.3% of R
@@ -148,7 +148,7 @@
             ! to 0: the series is the root.
             call near_parabola_x(g%y0,g%a,g%b,g%t,tp,u,dt)
             if(u*k>0)x=sqrt(abs(u))
-            fin=abs(dt)<1e-8_dp
+            fin=abs(dt)<1e-8_dp;easy=.true.
             return
          endif
          if(k<0.and.u<tabh_u0)then
@@ -178,7 +178,7 @@
          dc=sqrt(g%q*g%q*(g%s1+g%s2)**2+4*g%p*g%p*g%ss*g%ss);sl=(g%rn1+g%rn2+dc)/2   ! chord, semiperimeter
          tau=g%a/(sqrt2*sl)/(1+sqrt(dc/sl))       ! Lancaster-Blanchard lam/(1+sqrt(1-lam**2))
          if(k<0)then
-            x=table_w(tau,u,wb)
+            x=table_w(tau,u,wb);easy=.true.
             return
          endif
          if(tau<-.9_dp)then
@@ -204,6 +204,7 @@
          if(x>.75_dp*pi)then
             x=pi-x;k=2
          endif
+         easy=tau>=-.6_dp
       end subroutine
 
       ! Coordinate, half-width el and centre half-angle functions of the
@@ -215,9 +216,10 @@
       ! root can be as close as 2R and t_min's rounding noise is largest),
       ! rounded down to a power of two by kexp (el<=1 keeps the node tables in
       ! range): error about (L/2R)**16 <= 8**-16.
-      pure subroutine fast_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc)
+      pure subroutine fast_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc,easy)
          integer,intent(in)::k,m
          real(dp),intent(in)::x,y0,b,wb,lo,hi
+         logical,intent(in)::easy
          integer,intent(out)::kind1
          real(dp),intent(out)::c,el,rb,hs,hc
          hs=0;hc=1;kind1=k;c=x
@@ -244,7 +246,7 @@
             if(b>0)el=min(2*c,wb-c,pi)
             call shch(c/2,hs,hc)
          endif
-         rb=el;el=el/4
+         rb=el;el=el/merge(64,4,easy)
       end subroutine
 
       ! The rectangle's root is final: move the root and its half-angle

@@ -43,6 +43,14 @@ module excali_solver
    real(dp),protected :: s8f(n1+2,0:kmax)=reshape([((sin(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
    real(dp),protected :: ch8f(n1+2,0:kmax)=reshape([((cosh(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
    real(dp),protected :: sh8f(n1+2,0:kmax)=reshape([((sinh(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
+   ! Easy cases (starter within 0.3% of the bound): 4-point Gauss-Lobatto
+   ! (nodes +-1/sqrt5, weight 5/6; ends weight 1/6, their derivatives used)
+   ! on a rectangle of half-width R/64, same layout (nodes, then ends +1,-1).
+   real(dp),parameter :: u4(4)=[1/sqrt(5._dp),-1/sqrt(5._dp),1._dp,-1._dp],w4(4)=[5._dp/6,5._dp/6,1._dp/6,1._dp/6]
+   real(dp),protected :: c4f(4,0:kmax)=reshape([((cos(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
+   real(dp),protected :: s4f(4,0:kmax)=reshape([((sin(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
+   real(dp),protected :: ch4f(4,0:kmax)=reshape([((cosh(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
+   real(dp),protected :: sh4f(4,0:kmax)=reshape([((sinh(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
    ! Reciprocal factorials 1/j!, so the Taylor series multiply by constants.
    real(dp),parameter :: rf(16)=[(1/gamma(j_+1._dp),j_=1,16)]
    ! (1-cos(v))/X in X=v**2 (highest first), for the near-parabolic coordinate.
@@ -120,7 +128,7 @@ contains
    type(frame) :: g
    real(dp) :: x,c,hs,hc,wb,lb,ub,dd,de,rb,el,vs,chord,semi
    integer :: m,br,k,kd,kr
-   logical :: fast,near,fin
+   logical :: fast,near,fin,easy
    m=0;br=-1
    if(present(nrev))m=nrev
    if(present(branch))br=branch
@@ -128,7 +136,7 @@ contains
    if(abs(direction)/=1.or.m<0.or.abs(br)/=1.or..not.(tof>0).or..not.ieee_is_finite(tof))return
    call geometry(r1,r2,tof,direction,g,status,half,plane_normal)
    if(status/=-4)return
-   fast=.false.;near=.false.;fin=.false.;rb=0;kr=0;lb=0;ub=pi;hs=0;hc=1;dd=0;de=0;wb=0
+   fast=.false.;near=.false.;fin=.false.;easy=.false.;rb=0;kr=0;lb=0;ub=pi;hs=0;hc=1;dd=0;de=0;wb=0
    if(m>0)then
       ! Multiple revolutions: the cheap bound, the tables, the fold.
       chord=sqrt((g%rn1-g%rn2)**2+4*g%rn1*g%rn2*g%ss**2);semi=(g%rn1+g%rn2+chord)/2
@@ -158,13 +166,13 @@ contains
       endif
       if(status==1)call sincos_half(x,hs,hc)
    else
-      call zero_rev_start(g,k,x,wb,fin,near)
+      call zero_rev_start(g,k,x,wb,fin,near,easy)
       fast=x>0.or.k==0
    endif
    if(fast.and.k/=0)then
-      call fast_coordinate(k,x,m,g%y0,g%b,wb,lb,ub,kd,c,el,rb,hs,hc)
+      call fast_coordinate(k,x,m,g%y0,g%b,wb,lb,ub,kd,c,el,rb,hs,hc,easy)
       fast=el>0;kr=kexp(el)
-      if(fast.and..not.fin)call rect_ratio(kd,c,hs,hc,kr,g%y0,merge(wb,g%yend,kd==-2),g%a,g%b,g%t,m,dd,de)
+      if(fast.and..not.fin)call rect_ratio(kd,c,hs,hc,kr,g%y0,merge(wb,g%yend,kd==-2),g%a,g%b,g%t,m,dd,de,easy)
       if(fast)call fast_accept(kd,c,dd,hs,hc,k,x,fast)
    endif
    if(fast)then
@@ -588,10 +596,10 @@ contains
    type(frame) :: gc(nb)
    real(dp) :: xc(nb),cc(nb),hsc(nb),hcc(nb),wbc(nb),lbc(nb),ubc(nb),ddc(nb),dec(nb),rbc(nb),elc,vsc,chord,semi
    integer :: kc(nb),kd(nb),krc(nb),j
-   logical :: fast(nb),nearc(nb),finc(nb)
+   logical :: fast(nb),nearc(nb),finc(nb),easyc(nb)
    ! Stage 1: geometry; the multi-revolution tables.
    do j=1,nc
-      fast(j)=.false.;nearc(j)=.false.;halfc(j)=0;statc(j)=-1;rbc(j)=0;krc(j)=0
+      fast(j)=.false.;nearc(j)=.false.;easyc(j)=.false.;halfc(j)=0;statc(j)=-1;rbc(j)=0;krc(j)=0
       if(abs(dirc(j))/=1.or.nrev(j)<0.or.abs(branch(j))/=1.or..not.(tofc(j)>0) &
          .or..not.ieee_is_finite(tofc(j)))cycle
       call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j),pnormal)
@@ -632,19 +640,19 @@ contains
    ! rectangle's coordinate, centre and half-width.
    do j=1,nc
       if(statc(j)/=-4.or.nrev(j)>0)cycle
-      call zero_rev_start(gc(j),kc(j),xc(j),wbc(j),finc(j),nearc(j))
+      call zero_rev_start(gc(j),kc(j),xc(j),wbc(j),finc(j),nearc(j),easyc(j))
       fast(j)=xc(j)>0.or.kc(j)==0
    enddo
    do j=1,nc
       if(.not.fast(j).or.kc(j)==0)cycle
-      call fast_coordinate(kc(j),xc(j),nrev(j),gc(j)%y0,gc(j)%b,wbc(j),lbc(j),ubc(j),kd(j),cc(j),elc,rbc(j),hsc(j),hcc(j))
+      call fast_coordinate(kc(j),xc(j),nrev(j),gc(j)%y0,gc(j)%b,wbc(j),lbc(j),ubc(j),kd(j),cc(j),elc,rbc(j),hsc(j),hcc(j),easyc(j))
       fast(j)=elc>0;krc(j)=kexp(elc)
    enddo
    ! Stage 3: one rectangle each, then its acceptance.
    do j=1,nc
       ddc(j)=0;dec(j)=0
       if(fast(j).and.kc(j)/=0.and..not.finc(j))call rect_ratio(kd(j),cc(j),hsc(j),hcc(j),krc(j),gc(j)%y0,merge(wbc(j),gc(j)%yend,kd(j)==-2),gc(j)%a,gc(j)%b, &
-         gc(j)%t,nrev(j),ddc(j),dec(j))
+         gc(j)%t,nrev(j),ddc(j),dec(j),easyc(j))
    enddo
    do j=1,nc
       if(fast(j).and.kc(j)/=0)call fast_accept(kd(j),cc(j),ddc(j),hsc(j),hcc(j),kc(j),xc(j),fast(j))
@@ -712,8 +720,9 @@ contains
       endif
    end subroutine
 
-   pure subroutine rect_ratio(kind1,c,hs,hc,kr,y0,yend,a,b,t,m,dd,de)
+   pure subroutine rect_ratio(kind1,c,hs,hc,kr,y0,yend,a,b,t,m,dd,de,easy)
       integer,intent(in)::kind1,kr,m
+      logical,intent(in)::easy
       real(dp),intent(in)::c,hs,hc,y0,yend,a,b,t
       real(dp),intent(out)::dd,de
       real(dp),dimension(n1+2)::uu,wq,ct,st,f,f1
@@ -725,11 +734,22 @@ contains
       real(dp)::el,q0,q1,q2,r0,r1,r2,fa,fb,x,sh,ch,sn,cn,rs,yv,y1,ff,ff1,q,g,g1,ser,ser1,pk,y00,ab,mt,sb,cb
       integer::np,j,n
       logical::lw,us
-      el=pow2m(kr);np=n1+2;uu=u8;wq=w8
+      el=pow2m(kr)
+      if(easy)then
+         np=4;uu(1:4)=u4;wq(1:4)=w4
+      else
+         np=n1+2;uu=u8;wq=w8
+      endif
       if(kr>kmax)then
          ! Below 2**-62 (xi ~ t**2 at the shortest times): cos=cosh=1 and
          ! sin=sinh=L*u/2 to rounding.
          ct=1;st=el*uu/2
+      elseif(easy)then
+         if(kind1<0)then
+            ct(1:4)=ch4f(:,kr);st(1:4)=sh4f(:,kr)
+         elseif(kind1>0)then
+            ct(1:4)=c4f(:,kr);st(1:4)=s4f(:,kr)
+         endif
       elseif(kind1<0)then
          ct=ch8f(:,kr);st=sh8f(:,kr)
       elseif(kind1>0)then
@@ -814,7 +834,7 @@ contains
       ! Two interleaved partial sums shorten the dependent chain.
       fb=f(np-1);fa=f(np)
       q0=0;q1=0;q2=0;r0=0;r1=0;r2=0
-      do j=1,np-3,2
+      do j=1,merge(np-1,np-3,easy),2
          x=el*uu(j)
          q0=q0+wq(j)*f1(j)
          q1=q1+wq(j)*(x*f1(j)+f(j))

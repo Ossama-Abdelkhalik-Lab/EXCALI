@@ -999,3 +999,36 @@ Not done: a compiled extension module (nanobind or the C API) for lower per-call
   - Maximum error lower than ivLam in every class except `hyperbolic_fast` (3.1e-15 vs 2.9e-15).
 
   It previously said 0.88× and lower error in every class.
+
+## Cheaper rectangle when the starter is accurate (2026-11-30)
+
+**Change.** Each case's cost now follows its difficulty:
+- **Easy cases:** where the starter is known to be within 0.3% of the singularity bound R (near-parabolic series; the hyperbola table `tabh`; the ellipse table `tabe` for tau >= -0.6), `zero_rev_start` marks the case easy.
+- **The easy rectangle:** a 4-point Gauss-Lobatto rule (nodes ±1/sqrt5, weights 5/6; ends weight 1/6, end derivatives used) on a half-width of R/64 (floored to a power of two, so R/128 to R/64). It replaces 8 Gauss-Legendre nodes at R/4. The starter error then puts the root at most about 0.4 half-widths from the centre.
+- **Everything else** (long-way ellipses tau < -0.6, the large-w hyperbola closed form, multiple revolutions) is unchanged.
+
+**Accuracy** (quad-precision harness; truth sets zero_rev, multirev, adversarial, sweeps, harness_mixed, infeasible, dev; stress sets mstress2 and mcliff_l):
+- Statuses: identical on every set.
+- Worst error/floor: unchanged except dev (4.8 → 8.9).
+- Cases above 10× the floor: zero_rev 27 → 29.
+- Velocity percentiles: unchanged.
+
+**Timing** (M1, OpenMP off, best of 3; the 60,266 zero-rev ellipses EXCALI v1 solves; ns per case):
+
+| | Single | Batch |
+|---|---|---|
+| EXCALI before | 159 | 138 |
+| EXCALI after | 147 | 125 |
+| EXCALI v1 serial kernel | 147–149 | 107 |
+| EXCALI v1 vector kernel | 151–153 | 91 |
+
+The rectangle stage alone went from 41 to 26 ns.
+
+**Tried and not kept:**
+
+| Change | Result |
+|---|---|
+| Bilinear `tabe` lookup for easy ellipses | Starter −8.5 ns, but too coarse for the R/64 rectangle: alpha up to 2.1, errors up to 1,500× the floor |
+| Unit vectors by one reciprocal | Geometry −2 ns; flips 7 adversarial statuses and doubles the worst adversarial velocity error |
+| One reciprocal per node for 1/sin v, 1/(qg-t) and 1/q | Rectangle 27 → 31 ns (slower, as in October) |
+| Division-free cube root in the starter | No change |
