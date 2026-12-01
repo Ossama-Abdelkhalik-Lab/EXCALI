@@ -372,7 +372,7 @@ def arr(f, name, M):
             target = f"(({name}(ti_,tj_{',' + idx if idx else ''}),ti_=1,{n1}),tj_={lead[0] + 1},{lead[-1] + 1})"
         vals = np.concatenate([M[(slice(None),) + c] for c in grp]) if len(shp) > 1 else M
         f.write(f"   data {target}/ &\n")
-        f.write(", &\n".join("      " + ",".join(lit(x) for x in vals[k:k + 8]) for k in range(0, len(vals), 8)))
+        f.write(", &\n".join("      " + ",".join(lit(x) for x in vals[k:k + 16]) for k in range(0, len(vals), 16)))
         f.write("/\n")
 
 
