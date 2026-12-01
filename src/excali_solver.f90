@@ -53,9 +53,6 @@ module excali_solver
    real(dp),protected :: sh4f(4,0:kmax)=reshape([((sinh(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
    ! Reciprocal factorials 1/j!, so the Taylor series multiply by constants.
    real(dp),parameter :: rf(16)=[(1/gamma(j_+1._dp),j_=1,16)]
-   ! (1-cos(v))/X in X=v**2 (highest first), for the near-parabolic coordinate.
-   real(dp),parameter :: cser(9)=[1._dp/6402373705728000._dp,-1._dp/20922789888000._dp,1._dp/87178291200._dp, &
-      -1._dp/479001600._dp,1._dp/3628800._dp,-1._dp/40320._dp,1._dp/720._dp,-1._dp/24._dp,.5_dp]
    ! Parabolic series of (v-sin(v)cos(v))/sin(v)**3 in X=v**2 (highest
    ! first; tools/pser.py, exact rationals rounded): the first np_ser terms are
    ! used below |v| = xser, where the closed form cancels.
@@ -119,9 +116,12 @@ contains
       endif
    end subroutine
 
-   ! One case, straight-line: the same stages as solve_chunk (shared through
-   ! excali_stages.inc) without the block's arrays and stage loops, which only
-   ! pay when several cases overlap. Results are identical to excali_batch.
+   ! The scalar path: one case, straight-line, the same stages as the batch
+   ! path's staged block (shared through excali_stages.inc) without the
+   ! block's arrays and stage loops, which only pay when several cases
+   ! overlap. Results agree with excali_batch to rounding, as do statuses and
+   ! half flags (only the low-confidence flag, status 2, can differ where its
+   ! error estimate sits at the threshold: 4 of 19,200 fold stress cases).
    subroutine excali_one(r1,r2,tof,direction,v1,v2,status,half,nrev,branch,plane_normal)
    real(dp),intent(in)          :: r1(3),r2(3),tof
    integer,intent(in)           :: direction
@@ -541,10 +541,14 @@ contains
    end function
 
 
-   ! Batch of normalized solves, same arguments per case as excali_one, in
-   ! chunks of nb cases through solve_chunk (the same stages as excali_one;
-   ! results agree to rounding and statuses are identical). A batch of one
-   ! case runs excali_one itself.
+   ! The batch path: normalized solves, same arguments per case as
+   ! excali_one, in blocks of nb cases (batch_block). Each block runs
+   ! vector_block (the zero-revolution cases, the stages as vectorized
+   ! loops), then staged_block on what it leaves (multiple revolutions, the
+   ! fastest hyperbolas, collinear endpoints, invalid input, cases it
+   ! declines), the stages run across the block. Results agree with
+   ! excali_one to rounding, statuses and half flags too (see excali_one for
+   ! the status-2 exception). A batch of one case runs excali_one itself.
    subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch)
    integer,intent(in)   :: n
    real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
@@ -565,29 +569,30 @@ contains
       call excali_one(r1(:,1),r2(:,1),tof(1),direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
    elseif(n<=4*nb)then
       do i0=1,n,nb
-         call one_chunk(i0)
+         call batch_block(i0)
       enddo
    else
       !$omp parallel do schedule(dynamic)
       do i0=1,n,nb
-         call one_chunk(i0)
+         call batch_block(i0)
       enddo
       !$omp end parallel do
    endif
 
    contains
-   subroutine one_chunk(i0)
+   ! One block: vector_block, then staged_block on the cases it leaves.
+   subroutine batch_block(i0)
       integer,intent(in)::i0
       integer::nc
       integer::j,m,ix(nb),dg(nb),mg(nb),bg(nb),sg(nb),hg(nb)
       real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb)
       logical::ok(nb)
       nc=min(nb,n-i0+1)
-      call lean_chunk(nc,r1(:,i0:i0+nc-1),r2(:,i0:i0+nc-1),tof(i0:i0+nc-1),direction(i0:i0+nc-1),nrev(i0:i0+nc-1), &
+      call vector_block(nc,r1(:,i0:i0+nc-1),r2(:,i0:i0+nc-1),tof(i0:i0+nc-1),direction(i0:i0+nc-1),nrev(i0:i0+nc-1), &
          v1(:,i0:i0+nc-1),v2(:,i0:i0+nc-1),status(i0:i0+nc-1),half(i0:i0+nc-1),ok)
       if(.not.any(ok(1:nc)))then
-         ! Nothing for the lean path (e.g. multiple revolutions): no copies.
-         call solve_chunk(nc,r1(:,i0:i0+nc-1),r2(:,i0:i0+nc-1),tof(i0:i0+nc-1),direction(i0:i0+nc-1), &
+         ! Nothing taken by vector_block (e.g. multiple revolutions): staged_block in place.
+         call staged_block(nc,r1(:,i0:i0+nc-1),r2(:,i0:i0+nc-1),tof(i0:i0+nc-1),direction(i0:i0+nc-1), &
             v1(:,i0:i0+nc-1),v2(:,i0:i0+nc-1),status(i0:i0+nc-1),half(i0:i0+nc-1),nrev(i0:i0+nc-1),branch(i0:i0+nc-1))
          return
       endif
@@ -599,25 +604,25 @@ contains
          dg(m)=direction(ix(m));mg(m)=nrev(ix(m));bg(m)=branch(ix(m))
       enddo
       if(m==0)return
-      call solve_chunk(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
+      call staged_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
       do j=1,m
          v1(:,ix(j))=w1(:,j);v2(:,ix(j))=w2(:,j);status(ix(j))=sg(j);half(ix(j))=hg(j)
       enddo
    end subroutine
    end subroutine excali_batch
 
-   ! nc <= nb normalized solves, stage by stage so independent cases overlap:
-   ! geometry; table or closed-form starters; one 8-node rectangle at a fixed
+   ! The batch path's staged block: nc <= nb normalized solves (the cases
+   ! vector_block leaves), stage by stage so independent cases overlap:
+   ! geometry; table or closed-form starters; one rectangle at a fixed
    ! fraction of a lower bound on the distance to every singularity;
-   ! mrev_edge for multiple revolutions off the tables; velocities. Every
-   ! case takes exactly one path.
-   subroutine solve_chunk(nc,r1c,r2c,tofc,dirc,v1c,v2c,statc,halfc,nrev,branch,pnormal)
+   ! mrev_edge for multiple revolutions off the tables; velocities. It takes
+   ! any case, with the stages of excali_one.
+   subroutine staged_block(nc,r1c,r2c,tofc,dirc,v1c,v2c,statc,halfc,nrev,branch)
    integer,intent(in)   :: nc
    real(dp),intent(in)  :: r1c(3,nc),r2c(3,nc),tofc(nc)
    integer,intent(in)   :: dirc(nc),nrev(nc),branch(nc)
    real(dp),intent(out) :: v1c(3,nc),v2c(3,nc)
    integer,intent(out)  :: statc(nc),halfc(nc)
-   real(dp),optional,intent(in) :: pnormal(3)
    type(frame) :: gc(nb)
    real(dp) :: xc(nb),cc(nb),hsc(nb),hcc(nb),wbc(nb),lbc(nb),ubc(nb),ddc(nb),dec(nb),rbc(nb),elc,vsc,chord,semi
    integer :: kc(nb),kd(nb),krc(nb),j
@@ -627,7 +632,7 @@ contains
       fast(j)=.false.;nearc(j)=.false.;easyc(j)=.false.;halfc(j)=0;statc(j)=-1;rbc(j)=0;krc(j)=0
       if(abs(dirc(j))/=1.or.nrev(j)<0.or.abs(branch(j))/=1.or..not.(tofc(j)>0) &
          .or..not.ieee_is_finite(tofc(j)))cycle
-      call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j),pnormal)
+      call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j))
       if(statc(j)/=-4)cycle
       lbc(j)=0;ubc(j)=pi;finc(j)=.false.
       if(nrev(j)>0)then
@@ -707,7 +712,7 @@ contains
    ! The stages' steps (internal, so the compiler inlines them).
    contains
    include 'excali_stages.inc'
-   end subroutine solve_chunk
+   end subroutine staged_block
 
    ! The zero-revolution cases of excali_batch, in any transfer plane
    ! geometry defines (half = 1 below |sin(theta)| = 1e-4 as in geometry):
@@ -719,12 +724,13 @@ contains
    ! velocities, including the short-way branch-point step and Lagrange f,g.
    ! The formulas are the stages', evaluated across the chunk in
    ! vectorizable loops (the table reads, the branch-point step and f,g per
-   ! case); results match solve_chunk to rounding, statuses and half flags
-   ! exactly. ok(j) false hands case j to solve_chunk: multiple
-   ! revolutions, hyperbolas with t/tp < 0.1 (closed form, xi), the
-   ! parabola, a near-window series that is already the root, invalid
-   ! input, collinear points.
-   subroutine lean_chunk(nc,r1,r2,tofc,dirc,nrev,v1,v2,statc,halfc,ok)
+   ! case); results match staged_block to rounding, statuses and half flags
+   ! exactly. The parabola itself and a near-window series that is already
+   ! the root take no rectangle, as in the stages. ok(j) false hands case j
+   ! to staged_block: multiple revolutions, hyperbolas with t/tp < 0.1
+   ! (closed form, xi), invalid input, collinear points, and a case failing
+   ! one of the checks in the last stage.
+   subroutine vector_block(nc,r1,r2,tofc,dirc,nrev,v1,v2,statc,halfc,ok)
    integer,intent(in)::nc,dirc(nc),nrev(nc)
    real(dp),intent(in)::r1(3,nc),r2(3,nc),tofc(nc)
    real(dp),intent(out)::v1(3,nc),v2(3,nc)
@@ -738,87 +744,88 @@ contains
    ! candidates are computed in one loop and selected in the next. Only
    ! the table and packing loops are scalar. After the starter the eligible
    ! cases are packed into contiguous arrays (index l), unit vectors included.
-   real(dp),dimension(nb)::dj,n1,n2,ih,hv,cs,ss,dra,drb,ps,rsa,qq,sc,tn,aa,bb,ye,y0b,y0,ypc,tp,tau,th,w1,w2,u2,s2c,xx
-   real(dp),dimension(nb)::xc,kq,ez,yt,ya,yb,tg,yy2,ym,yx,u1,sc1,tz,su,ssc,wt1,wt2,wt3,wt4,ws1,ws2,ws3,ws4,tu,sd,va,vb,vv
-   integer::ti(nb),tj(nb),k
+   real(dp),dimension(nb)::dsgn,rad1,rad2,hfac,sinth,cs,ss,drad,dradx,sqrs,rsm,qf,scal,tnorm,af,bf,yendf,y0long,y0,ypishort,tpar,tau,thalf,cb1,cb2,s2side,sc2side
+   real(dp),dimension(nb)::coord,pimv,easyr,wtrig,wxa,wxb,trig,rbound,wxm,wxe,s1side,sc1side,tgrid,sside,scside,wtau1,wtau2,wtau3,wtau4,ws1_,ws2_,ws3_,ws4_,tabval,tabcase,vpole,vpar,vtab
+   integer::itau(nb),is_(nb),k
    real(dp)::rr(4)
-   real(dp),dimension(nb+1)::lya,lc,lrb,lel,lhs,lhc,lwu,ly00,lab,lpk,lmt,lbb,laa,ltn,ly0,lye,lcs,lss,lsc,lqq,lps,lbg,lih,lk2, &
-      ldd,lde,lx,lyr,lh0,lc0,lyv,lda,ldb,lsg
-   real(dp)::zr1(3,nb),zr2(3,nb),ztf(nb),ue1(3,nb),ue2(3,nb),lct(nb+1,n8),lst(nb+1,n8),fv(nb,n8),f1v(nb,n8),lr1(3,nb+1),lr2(3,nb+1),lv1(3,nb),lv2(3,nb)
-   integer::zj(nb),mz,ix(nb+1),kc(nb),krj(nb),i,j,l,m,kr,ma,mb,mc,cnt(0:5),off(0:5),rg,lo,hi,np
+   real(dp),dimension(nb+1)::hredc,cen,rbl,hw,hsn,hcs,wsel,ybase,yamp,psg,fpole,bl,al,tl,y0l,yendl,csl,ssl,scl,ql,psl,big1,hfl,pimvl, &
+      offs,errest,root,hred,hsn0,hcs0,yroot,rada,radb,radsel
+   real(dp)::zp1(3,nb),zp2(3,nb),ztof(nb),unit1(3,nb),unit2(3,nb),tcos(nb+1,n8),tsin(nb+1,n8),fv(nb,n8),f1v(nb,n8),unit1l(3,nb+1),unit2l(3,nb+1),vel1(3,nb),vel2(3,nb)
+   integer::zcase(nb),nz,zof(nb+1),list(nb),kexpw(nb),i,j,l,m,kr,ma,mb,mc,lcount(0:5),loff(0:5),rg,lo,hi,np
    real(dp)::ser,ser1,pn,pd,dpn,dpd,rpd,t0,t1,t2,ui
    real(dp)::e1(3),e2(3),h(3),hn,rs,dc,sl,x,sh,ch,sn,cn,rsn,yv,y1,ff,fd,q,g,f,yy,z,zw,zv,psn,pcs, &
-      q0,q1,q2,el,p,c,s,y,dd,s1,s2,vr1,vr2,vt1,vt2,u,uc,co,si,e2t,e4t,shv,chv,ab2,ipv
-   logical::k2
-   ! Hyperbolas with the X series (kind 0, X = -w**2 < 0): hx flags them.
-   real(dp),dimension(nb)::hx,wbj,yh,ybh,ymh,yxh,yxs
-   real(dp),dimension(nb+1)::lhx,lsh,lch,lce,lse,lyy,lbp
+      q0,q1,q2,el,p,c,s,y,dd,s1,s2,vr1,vr2,vt1,vt2,u,co,si,e2t,e4t,shv,chv,ab2,ipv
+      ! Hyperbolas with the X series (kind 0, X = -w**2 < 0): hx flags them.
+   real(dp),dimension(nb)::hyptype,wbr,wha,whb,whm,whx,wxsel
+   real(dp),dimension(nb+1)::hyp,shx,chx,crad,srad,yhyp,bpoint
    real(dp)::sw,wbv
    ! w-coordinate hyperbolas (kind -1, tabh beyond xser): their list ends the
    ! packing (md+1..m); lw flags them, lfg the branch point's Lagrange f,g.
-   real(dp),dimension(nb)::qwa,qw1,qw2,qw3
-   real(dp),dimension(nb+1)::lw,lfg,lwv
-   real(dp)::fwa(nb,4),fwb(nb,4),f1wa(nb,4),f1wb(nb,4),gl,g1l,fl,fs,fh,f1h
+   real(dp),dimension(nb)::wwa,ww1,ww2,ww3
+   real(dp),dimension(nb+1)::wlist,fgl
+   real(dp)::flong(nb,4),fshort(nb,4),f1long(nb,4),f1short(nb,4),gl,g1l,fl,fs,fh,f1h
    integer::md
    real(dp)::wq,dtn
    ! The near-parabolic window (|t-tp| <= 3.1% tp): the series starter, X
    ! lists, Lagrange f,g velocities (velocities' fine flag); nrj marks it.
-   real(dp)::nrj(nb)
-   real(dp),dimension(nb+1)::lnf
+   real(dp)::nearw(nb)
+   real(dp)::parab(nb),serroot(nb)
+   real(dp),dimension(nb+1)::parabl,serrootl
+   real(dp),dimension(nb+1)::nearl
    real(dp),parameter::pio2_hi=1.5707963267948966_dp,pio2_lo=6.123233995736766e-17_dp
    ! 0. Input checks and packing of the valid zero-revolution cases (scalar);
    !    a chunk without any returns at once (multiple revolutions pay nothing).
-   mz=0
+   nz=0
    do j=1,nc
       ok(j)=.false.;statc(j)=-1;halfc(j)=0
       if(.not.(nrev(j)==0.and.abs(dirc(j))==1.and.tofc(j)>0.and.tofc(j)<=huge(x)))cycle
-      mz=mz+1;zj(mz)=j
-      zr1(:,mz)=r1(:,j);zr2(:,mz)=r2(:,j);ztf(mz)=tofc(j);dj(mz)=merge(-1._dp,1._dp,dirc(j)<0)
+      nz=nz+1;zcase(nz)=j
+      zp1(:,nz)=r1(:,j);zp2(:,nz)=r2(:,j);ztof(nz)=tofc(j);dsgn(nz)=merge(-1._dp,1._dp,dirc(j)<0)
    enddo
-   if(mz==0)return
+   if(nz==0)return
    ! 1. Norms, unit vectors by reciprocal, the plane, half-angle cosines,
    !    both forms of r1-r2.
-   do j=1,mz
-      n1(j)=sqrt(zr1(1,j)*zr1(1,j)+zr1(2,j)*zr1(2,j)+zr1(3,j)*zr1(3,j))
-      n2(j)=sqrt(zr2(1,j)*zr2(1,j)+zr2(2,j)*zr2(2,j)+zr2(3,j)*zr2(3,j))
-      e1=zr1(:,j)/n1(j);e2=zr2(:,j)/n2(j)                  ! correctly rounded (geometry's)
-      ue1(:,j)=e1;ue2(:,j)=e2
+   do j=1,nz
+      rad1(j)=sqrt(zp1(1,j)*zp1(1,j)+zp1(2,j)*zp1(2,j)+zp1(3,j)*zp1(3,j))
+      rad2(j)=sqrt(zp2(1,j)*zp2(1,j)+zp2(2,j)*zp2(2,j)+zp2(3,j)*zp2(3,j))
+      e1=zp1(:,j)/rad1(j);e2=zp2(:,j)/rad2(j)                  ! correctly rounded (geometry's)
+      unit1(:,j)=e1;unit2(:,j)=e2
       h(1)=e1(2)*e2(3)-e1(3)*e2(2);h(2)=e1(3)*e2(1)-e1(1)*e2(3);h(3)=e1(1)*e2(2)-e1(2)*e2(1)
-      hn=sqrt(h(1)*h(1)+h(2)*h(2)+h(3)*h(3));hv(j)=hn
-      ih(j)=dj(j)/hn
+      hn=sqrt(h(1)*h(1)+h(2)*h(2)+h(3)*h(3));sinth(j)=hn
+      hfac(j)=dsgn(j)/hn
       cs(j)=sqrt((e1(1)+e2(1))**2+(e1(2)+e2(2))**2+(e1(3)+e2(3))**2)/2
       ss(j)=sqrt((e2(1)-e1(1))**2+(e2(2)-e1(2))**2+(e2(3)-e1(3))**2)/2
-      dra(j)=n1(j)-n2(j)
-      drb(j)=((zr1(1,j)-zr2(1,j))*(zr1(1,j)+zr2(1,j))+(zr1(2,j)-zr2(2,j))*(zr1(2,j)+zr2(2,j))+(zr1(3,j)-zr2(3,j))*(zr1(3,j)+zr2(3,j)))/(n1(j)+n2(j))
+      drad(j)=rad1(j)-rad2(j)
+      dradx(j)=((zp1(1,j)-zp2(1,j))*(zp1(1,j)+zp2(1,j))+(zp1(2,j)-zp2(2,j))*(zp1(2,j)+zp2(2,j))+(zp1(3,j)-zp2(3,j))*(zp1(3,j)+zp2(3,j)))/(rad1(j)+rad2(j))
    enddo
    ! Normalization by the larger radius (geometry's formulas): rs, the
    ! smaller normalized radius, and both forms of rn1-rn2 (1-rs, or the
    ! cancellation-free r1-r2 over the scale when the radii are within a factor 2).
-   do j=1,mz
-      sc(j)=merge(n1(j),n2(j),n1(j)>=n2(j))
-      rs=merge(n2(j),n1(j),n1(j)>=n2(j))
-      rs=rs/sc(j);ps(j)=sqrt(rs);rsa(j)=rs
-      dra(j)=merge(1._dp,-1._dp,n1(j)>=n2(j))*(1-rs)  ! rn1-rn2
-      drb(j)=drb(j)/sc(j)
-      tn(j)=ztf(j)/(sc(j)*sqrt(sc(j)))
+   do j=1,nz
+      scal(j)=merge(rad1(j),rad2(j),rad1(j)>=rad2(j))
+      rs=merge(rad2(j),rad1(j),rad1(j)>=rad2(j))
+      rs=rs/scal(j);sqrs(j)=sqrt(rs);rsm(j)=rs
+      drad(j)=merge(1._dp,-1._dp,rad1(j)>=rad2(j))*(1-rs)  ! rn1-rn2
+      dradx(j)=dradx(j)/scal(j)
+      tnorm(j)=ztof(j)/(scal(j)*sqrt(scal(j)))
    enddo
-   do j=1,mz
-      qq(j)=merge(drb(j),dra(j),rsa(j)>.5_dp)/(1+ps(j))
-      aa(j)=dj(j)*sqrt2*ps(j)*cs(j);bb(j)=sqrt2*aa(j)
-      ye(j)=qq(j)*qq(j)+2*ps(j)*ss(j)*ss(j)/(1+cs(j))
-      y0b(j)=qq(j)*qq(j)+2*ps(j)*(1+cs(j))
-      ypc(j)=ye(j)+2*bb(j)
+   do j=1,nz
+      qf(j)=merge(dradx(j),drad(j),rsm(j)>.5_dp)/(1+sqrs(j))
+      af(j)=dsgn(j)*sqrt2*sqrs(j)*cs(j);bf(j)=sqrt2*af(j)
+      yendf(j)=qf(j)*qf(j)+2*sqrs(j)*ss(j)*ss(j)/(1+cs(j))
+      y0long(j)=qf(j)*qf(j)+2*sqrs(j)*(1+cs(j))
+      ypishort(j)=yendf(j)+2*bf(j)
    enddo
    ! 2. y0, y(pi), parabolic time, tau, T(pi/2), the tabe coordinates.
-   do j=1,mz
-      y0(j)=merge(y0b(j),ye(j),dj(j)<0)
-      yy=merge(ypc(j),ye(j),bb(j)>=0)                   ! y(pi) (long way: y0 = ye's partner)
-      tp(j)=sqrt(y0(j))*(y0(j)*sqrt2/3+aa(j))
-      dc=sqrt(qq(j)*qq(j)*(1+ps(j))**2+4*ps(j)*ps(j)*ss(j)*ss(j));sl=(1+rsa(j)+dc)/2
-      tau(j)=aa(j)/(sqrt2*sl)/(1+sqrt(dc/sl))
-      x=y0(j)+bb(j);th(j)=sqrt(x)*(x*(pi/(2*sqrt2))+aa(j))
-      w1(j)=th(j)/tn(j);w2(j)=pi*yy*sqrt(yy)/(sqrt2*th(j))
-      u2(j)=(tn(j)-tp(j))/(th(j)-tp(j));s2c(j)=u2(j)*(u2(j)+2*tp(j)/(th(j)-tp(j)))
+   do j=1,nz
+      y0(j)=merge(y0long(j),yendf(j),dsgn(j)<0)
+      yy=merge(ypishort(j),yendf(j),bf(j)>=0)                   ! y(pi) (long way: y0 = ye's partner)
+      tpar(j)=sqrt(y0(j))*(y0(j)*sqrt2/3+af(j))
+      dc=sqrt(qf(j)*qf(j)*(1+sqrs(j))**2+4*sqrs(j)*sqrs(j)*ss(j)*ss(j));sl=(1+rsm(j)+dc)/2
+      tau(j)=af(j)/(sqrt2*sl)/(1+sqrt(dc/sl))
+      x=y0(j)+bf(j);thalf(j)=sqrt(x)*(x*(pi/(2*sqrt2))+af(j))
+      cb1(j)=thalf(j)/tnorm(j);cb2(j)=pi*yy*sqrt(yy)/(sqrt2*thalf(j))
+      s2side(j)=(tnorm(j)-tpar(j))/(thalf(j)-tpar(j));sc2side(j)=s2side(j)*(s2side(j)+2*tpar(j)/(thalf(j)-tpar(j)))
    enddo
    ! 3. Starter (zero_rev_start's choices): tabe for tau >= -0.9 and
    !    long_d below (it gives d = pi-v directly), only where the plane is
@@ -828,191 +835,196 @@ contains
    !    in vector loops (the cube roots' bit estimate divides by 3 in
    !    double: NEON has no 64-bit integer divide), the 16 table reads in a
    !    scalar loop.
-   do j=1,mz
+   do j=1,nz
       ! both sides' coordinates: s1 = (Th/t)**(1/3) with scale (K/Th)**(1/3), or s2
-      u=w1(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
-      z=1/y;c=(u*z)*(z*z);u1(j)=y*(1+2*c)/(2+c)
-      u=w2(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
-      z=1/y;c=(u*z)*(z*z);sc1(j)=y*(1+2*c)/(2+c)
+      u=cb1(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
+      z=1/y;c=(u*z)*(z*z);s1side(j)=y*(1+2*c)/(2+c)
+      u=cb2(j);y=transfer(int(real(transfer(u,0_int64),dp)/3,int64)+3071306045661749710_int64,u)
+      z=1/y;c=(u*z)*(z*z);sc1side(j)=y*(1+2*c)/(2+c)
       ! the tau grid coordinate (uniform in sign(tau)*(1-sqrt(1-|tau|)))
       u=sign(1-sqrt(1-abs(tau(j))),tau(j))
-      tz(j)=merge(u,tabe_z1,u<tabe_z1)
+      tgrid(j)=merge(u,tabe_z1,u<tabe_z1)
    enddo
-   do j=1,mz
-      su(j)=merge(u1(j),u2(j),tn(j)>=th(j));ssc(j)=merge(sc1(j),s2c(j),tn(j)>=th(j))
+   do j=1,nz
+      sside(j)=merge(s1side(j),s2side(j),tnorm(j)>=thalf(j));scside(j)=merge(sc1side(j),sc2side(j),tnorm(j)>=thalf(j))
    enddo
-   do j=1,mz
-      u=(tz(j)-tabe_z0)*((tabe_nt-1)/(tabe_z1-tabe_z0))
-      ti(j)=min(max(int(u)-1,0),tabe_nt-4)
-      p=u-ti(j)
-      wt1(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);wt2(j)=.5_dp*(p*(p-2))*(p-3)
-      wt3(j)=-.5_dp*(p*(p-1))*(p-3);wt4(j)=(1._dp/6)*(p*(p-1))*(p-2)
-      u=su(j)*(tabe_ns-1)
-      tj(j)=min(max(int(u)-1,0),tabe_ns-4)
-      p=u-tj(j)
-      ws1(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);ws2(j)=.5_dp*(p*(p-2))*(p-3)
-      ws3(j)=-.5_dp*(p*(p-1))*(p-3);ws4(j)=(1._dp/6)*(p*(p-1))*(p-2)
+   do j=1,nz
+      u=(tgrid(j)-tabe_z0)*((tabe_nt-1)/(tabe_z1-tabe_z0))
+      itau(j)=min(max(int(u)-1,0),tabe_nt-4)
+      p=u-itau(j)
+      wtau1(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);wtau2(j)=.5_dp*(p*(p-2))*(p-3)
+      wtau3(j)=-.5_dp*(p*(p-1))*(p-3);wtau4(j)=(1._dp/6)*(p*(p-1))*(p-2)
+      u=sside(j)*(tabe_ns-1)
+      is_(j)=min(max(int(u)-1,0),tabe_ns-4)
+      p=u-is_(j)
+      ws1_(j)=-(1._dp/6)*((p-1)*(p-2))*(p-3);ws2_(j)=.5_dp*(p*(p-2))*(p-3)
+      ws3_(j)=-.5_dp*(p*(p-1))*(p-3);ws4_(j)=(1._dp/6)*(p*(p-1))*(p-2)
    enddo
-   do j=1,mz
-      xc(j)=0;kq(j)=0;ez(j)=0;tu(j)=0;sd(j)=0;hx(j)=0;wbj(j)=0;nrj(j)=0
-      if(.not.(hv(j)>=32*epsilon(x)))cycle
-      if(abs(tn(j)-tp(j))<=.031_dp*tp(j))then
+   do j=1,nz
+      coord(j)=0;pimv(j)=0;easyr(j)=0;tabval(j)=0;tabcase(j)=0;hyptype(j)=0;wbr(j)=0;nearw(j)=0;parab(j)=0;serroot(j)=0
+      if(.not.(sinth(j)>=32*epsilon(x)))cycle
+      if(abs(tnorm(j)-tpar(j))<=.031_dp*tpar(j))then
          ! zero_rev_start's near window: k = 1 (t > tp) or -1, the branch
          ! point for the short-way hyperbola, the series reversion in X.
-         ! The parabola itself and a series that is already the root (fin)
-         ! go to solve_chunk.
-         if(abs(tn(j)-tp(j))<=4*epsilon(tp(j))*tp(j))cycle
+         ! The parabola itself (v = 0) and a series that is already the root
+         ! (fin) take no rectangle (dd = de = 0).
+         if(abs(tnorm(j)-tpar(j))<=4*epsilon(tpar(j))*tpar(j))then
+            parab(j)=1;easyr(j)=1
+            cycle
+         endif
          wbv=0
-         if(tn(j)<tp(j).and.bb(j)>0)then
-            sw=sqrt(y0(j)/(2*bb(j)))
+         if(tnorm(j)<tpar(j).and.bf(j)>0)then
+            sw=sqrt(y0(j)/(2*bf(j)))
             wbv=2*log1p_c(sw+sw*sw/(1+sqrt(1+sw*sw)))
          endif
-         call near_parabola_x(y0(j),aa(j),bb(j),tn(j),tp(j),u,dtn)
-         if(.not.(u*merge(-1,1,tn(j)<tp(j))>0).or.abs(dtn)<1e-8_dp)cycle
+         call near_parabola_x(y0(j),af(j),bf(j),tnorm(j),tpar(j),u,dtn)
+         if(.not.(u*merge(-1,1,tnorm(j)<tpar(j))>0))cycle
+         if(abs(dtn)<1e-8_dp)serroot(j)=1
          x=sqrt(abs(u))
          if(.not.(x<xser))cycle
-         xc(j)=x;ez(j)=1;nrj(j)=1;wbj(j)=wbv
-         if(tn(j)<tp(j))hx(j)=1
+         coord(j)=x;easyr(j)=1;nearw(j)=1;wbr(j)=wbv
+         if(tnorm(j)<tpar(j))hyptype(j)=1
          cycle
       endif
-      if(tp(j)-tn(j)>.031_dp*tp(j))then
+      if(tpar(j)-tnorm(j)>.031_dp*tpar(j))then
          ! Hyperbola off the near window (zero_rev_start): tabh for t/tp >=
          ! 0.1, the short-way branch point wb; only the X series stays here.
-         u=tn(j)/tp(j)
+         u=tnorm(j)/tpar(j)
          if(u<tabh_u0)cycle
          wbv=0
-         if(bb(j)>0)then
-            sw=sqrt(y0(j)/(2*bb(j)))
+         if(bf(j)>0)then
+            sw=sqrt(y0(j)/(2*bf(j)))
             wbv=2*log1p_c(sw+sw*sw/(1+sqrt(1+sw*sw)))
          endif
          x=table_w(tau(j),u,wbv)
          if(x>0)then
-            xc(j)=x;hx(j)=merge(1,2,x<xser);ez(j)=1;wbj(j)=wbv   ! 1: X series, 2: w
+            coord(j)=x;hyptype(j)=merge(1,2,x<xser);easyr(j)=1;wbr(j)=wbv   ! 1: X series, 2: w
          endif
          cycle
       endif
-      if(.not.(tn(j)-tp(j)>.031_dp*tp(j)))cycle
+      if(.not.(tnorm(j)-tpar(j)>.031_dp*tpar(j)))cycle
       if(tau(j)<-.9_dp)then
-         x=long_d(tn(j)/((-bb(j))*sqrt(-bb(j))),sqrt(2*ye(j)/(-bb(j))))
+         x=long_d(tnorm(j)/((-bf(j))*sqrt(-bf(j))),sqrt(2*yendf(j)/(-bf(j))))
          if(x>.25_dp*pi)then
-            xc(j)=pi-x
+            coord(j)=pi-x
          else
-            xc(j)=x;kq(j)=1
+            coord(j)=x;pimv(j)=1
          endif
          cycle
       endif
-      if(.not.(tz(j)>=tabe_z0.and.su(j)>=0.and.su(j)<=1))cycle
-      i=ti(j)+1;l=tj(j)+1;k=merge(1,2,tn(j)>=th(j))
-      rr=wt1(j)*tabe(i,l:l+3,k)+wt2(j)*tabe(i+1,l:l+3,k)+wt3(j)*tabe(i+2,l:l+3,k)+wt4(j)*tabe(i+3,l:l+3,k)
-      tu(j)=(ws1(j)*rr(1)+ws2(j)*rr(2))+(ws3(j)*rr(3)+ws4(j)*rr(4))
-      sd(j)=1
-      if(tau(j)>=-.6_dp)ez(j)=1
+      if(.not.(tgrid(j)>=tabe_z0.and.sside(j)>=0.and.sside(j)<=1))cycle
+      i=itau(j)+1;l=is_(j)+1;k=merge(1,2,tnorm(j)>=thalf(j))
+      rr=wtau1(j)*tabe(i,l:l+3,k)+wtau2(j)*tabe(i+1,l:l+3,k)+wtau3(j)*tabe(i+2,l:l+3,k)+wtau4(j)*tabe(i+3,l:l+3,k)
+      tabval(j)=(ws1_(j)*rr(1)+ws2_(j)*rr(2))+(ws3_(j)*rr(3)+ws4_(j)*rr(4))
+      tabcase(j)=1
+      if(tau(j)>=-.6_dp)easyr(j)=1
    enddo
-   do j=1,mz
-      va(j)=pi-su(j)*ssc(j)*tu(j)
-      u=tu(j)*ssc(j);vb(j)=sqrt(merge(u,0._dp,u>0))
+   do j=1,nz
+      vpole(j)=pi-sside(j)*scside(j)*tabval(j)
+      u=tabval(j)*scside(j);vpar(j)=sqrt(merge(u,0._dp,u>0))
    enddo
-   do j=1,mz
-      vv(j)=merge(va(j),vb(j),tn(j)>=th(j))
+   do j=1,nz
+      vtab(j)=merge(vpole(j),vpar(j),tnorm(j)>=thalf(j))
    enddo
-   do j=1,mz
-      va(j)=merge(vv(j),0._dp,vv(j)>0.and.vv(j)<pi)    ! table_ve's range check
-      vb(j)=pi-va(j);tu(j)=merge(1._dp,0._dp,va(j)>.75_dp*pi)
+   do j=1,nz
+      vpole(j)=merge(vtab(j),0._dp,vtab(j)>0.and.vtab(j)<pi)    ! table_ve's range check
+      vpar(j)=pi-vpole(j);tabval(j)=merge(1._dp,0._dp,vpole(j)>.75_dp*pi)
    enddo
-   do j=1,mz
-      vv(j)=merge(vb(j),va(j),tu(j)>0)
+   do j=1,nz
+      vtab(j)=merge(vpar(j),vpole(j),tabval(j)>0)
    enddo
-   do j=1,mz
-      xc(j)=merge(vv(j),xc(j),sd(j)>0);kq(j)=merge(tu(j),kq(j),sd(j)>0)
+   do j=1,nz
+      coord(j)=merge(vtab(j),coord(j),tabcase(j)>0);pimv(j)=merge(tabval(j),pimv(j),tabcase(j)>0)
    enddo
    ! 4. Rectangle kind and width (fast_coordinate): trig nodes in xc, or
    !    the X series below xser (X = v**2); half-width R/64 (easy) or R/4.
    !    Candidates in vector loops, then the packing (scalar, branch-free)
    !    into four contiguous lists: trig easy, trig 8-node, X easy, X
-   !    8-node; failed starters go to a spare slot nb+1 (solve_chunk).
-   do j=1,mz
-      x=xc(j);y=pi-x
-      yt(j)=merge(x,y,x<=y)
+   !    8-node; failed starters go to a spare slot nb+1 (staged_block).
+   do j=1,nz
+      x=coord(j);y=pi-x
+      wtrig(j)=merge(x,y,x<=y)
       c=x*x
-      ya(j)=merge(2*c,xwin-c,2*c<=xwin-c);yb(j)=c+2*y0(j)/(bb(j)+y0(j)/2)
-      yh(j)=merge(c,xwin-c,c<=xwin-c);ybh(j)=wbj(j)*wbj(j)-c      ! hyperbolic X: |X|, xwin-|X|, wb**2-|X|
+      wxa(j)=merge(2*c,xwin-c,2*c<=xwin-c);wxb(j)=c+2*y0(j)/(bf(j)+y0(j)/2)
+      wha(j)=merge(c,xwin-c,c<=xwin-c);whb(j)=wbr(j)*wbr(j)-c      ! hyperbolic X: |X|, xwin-|X|, wb**2-|X|
    enddo
-   do j=1,mz
-      ymh(j)=merge(ybh(j),yh(j),ybh(j)<yh(j))
-      x=xc(j);qwa(j)=merge(x,pi,x<=pi)
-      c=2*x;y=wbj(j)-x;qw1(j)=merge(c,y,c<=y)
+   do j=1,nz
+      whm(j)=merge(whb(j),wha(j),whb(j)<wha(j))
+      x=coord(j);wwa(j)=merge(x,pi,x<=pi)
+      c=2*x;y=wbr(j)-x;ww1(j)=merge(c,y,c<=y)
    enddo
-   do j=1,mz
-      qw2(j)=merge(qw1(j),pi,qw1(j)<=pi)
+   do j=1,nz
+      ww2(j)=merge(ww1(j),pi,ww1(j)<=pi)
    enddo
-   do j=1,mz
-      qw3(j)=merge(qw2(j),qwa(j),bb(j)>0)
+   do j=1,nz
+      ww3(j)=merge(ww2(j),wwa(j),bf(j)>0)
    enddo
-   do j=1,mz
-      yxh(j)=merge(ymh(j),yh(j),bb(j)>0)
+   do j=1,nz
+      whx(j)=merge(whm(j),wha(j),bf(j)>0)
    enddo
-   do j=1,mz
-      ym(j)=merge(yb(j),ya(j),yb(j)<ya(j))
-      y=merge(1._dp,0._dp,xc(j)>=xser)
-      tg(j)=kq(j)+y-kq(j)*y                              ! (one selection per loop
+   do j=1,nz
+      wxm(j)=merge(wxb(j),wxa(j),wxb(j)<wxa(j))
+      y=merge(1._dp,0._dp,coord(j)>=xser)
+      trig(j)=pimv(j)+y-pimv(j)*y                              ! (one selection per loop
    enddo
-   do j=1,mz                                             !  level keeps these vectorized)
-      yx(j)=merge(ym(j),ya(j),bb(j)>0)
+   do j=1,nz                                             !  level keeps these vectorized)
+      wxe(j)=merge(wxm(j),wxa(j),bf(j)>0)
    enddo
-   do j=1,mz
-      yxs(j)=merge(yxh(j),yx(j),hx(j)>0)
+   do j=1,nz
+      wxsel(j)=merge(whx(j),wxe(j),hyptype(j)>0)
    enddo
-   do j=1,mz
-      yy2(j)=merge(yt(j),yxs(j),tg(j)>0)
+   do j=1,nz
+      rbound(j)=merge(wtrig(j),wxsel(j),trig(j)>0)
    enddo
-   do j=1,mz
-      yy2(j)=merge(qw3(j),yy2(j),hx(j)==2)
+   do j=1,nz
+      rbound(j)=merge(ww3(j),rbound(j),hyptype(j)==2)
    enddo
-   cnt=0
-   do j=1,mz
-      kr=kexp(yy2(j)/merge(64,4,ez(j)>0));krj(j)=kr
-      kc(j)=merge(merge(1,3,tg(j)>0)+merge(0,1,ez(j)>0),0,xc(j)>0.and.kr<=kmax)
-      if(hx(j)==2.and.kc(j)>0)kc(j)=5
-      cnt(kc(j))=cnt(kc(j))+1
+   lcount=0
+   do j=1,nz
+      kr=kexp(rbound(j)/merge(64,4,easyr(j)>0))
+      kr=kr+(kmax-kr)*nint(parab(j));kexpw(j)=kr
+      list(j)=merge(merge(1,3,trig(j)>0)+merge(0,1,easyr(j)>0),0,coord(j)+parab(j)>0.and.kr<=kmax)
+      if(hyptype(j)==2.and.list(j)>0)list(j)=5
+      lcount(list(j))=lcount(list(j))+1
    enddo
-   m=cnt(1)+cnt(2)+cnt(3)+cnt(4)+cnt(5)
+   m=lcount(1)+lcount(2)+lcount(3)+lcount(4)+lcount(5)
    if(m==0)return
-   ma=cnt(1);mb=ma+cnt(2);mc=mb+cnt(3);md=mc+cnt(4)
-   off(0)=nb;off(1)=0;off(2)=ma;off(3)=mb;off(4)=mc;off(5)=md
-   do j=1,mz
-      l=off(kc(j))+1;off(kc(j))=off(kc(j))+merge(1,0,kc(j)>0)
-      kr=min(krj(j),kmax)
-      ix(l)=j;lc(l)=merge(xc(j),merge(-1._dp,1._dp,hx(j)>0)*(xc(j)*xc(j)),kc(j)<=2.or.kc(j)==5);lrb(l)=yy2(j);lel(l)=pow2m(kr)
-      lhx(l)=merge(1._dp,0._dp,hx(j)>0);lw(l)=merge(1._dp,0._dp,kc(j)==5);lnf(l)=nrj(j)
-      if(kc(j)==1)then
-         lct(l,1:4)=c4f(:,kr);lst(l,1:4)=s4f(:,kr)
-      elseif(kc(j)==2)then
-         lct(l,:)=c8f(:,kr);lst(l,:)=s8f(:,kr)
-      elseif(kc(j)==5)then
-         lct(l,1:4)=ch4f(:,kr);lst(l,1:4)=sh4f(:,kr)
+   ma=lcount(1);mb=ma+lcount(2);mc=mb+lcount(3);md=mc+lcount(4)
+   loff(0)=nb;loff(1)=0;loff(2)=ma;loff(3)=mb;loff(4)=mc;loff(5)=md
+   do j=1,nz
+      l=loff(list(j))+1;loff(list(j))=loff(list(j))+merge(1,0,list(j)>0)
+      kr=min(kexpw(j),kmax)
+      zof(l)=j;cen(l)=merge(coord(j),merge(-1._dp,1._dp,hyptype(j)>0)*(coord(j)*coord(j)),list(j)<=2.or.list(j)==5);rbl(l)=rbound(j);hw(l)=pow2m(kr)
+      hyp(l)=merge(1._dp,0._dp,hyptype(j)>0);wlist(l)=merge(1._dp,0._dp,list(j)==5);nearl(l)=nearw(j);parabl(l)=parab(j);serrootl(l)=serroot(j)
+      if(list(j)==1)then
+         tcos(l,1:4)=c4f(:,kr);tsin(l,1:4)=s4f(:,kr)
+      elseif(list(j)==2)then
+         tcos(l,:)=c8f(:,kr);tsin(l,:)=s8f(:,kr)
+      elseif(list(j)==5)then
+         tcos(l,1:4)=ch4f(:,kr);tsin(l,1:4)=sh4f(:,kr)
       endif
-      lk2(l)=kq(j)
-      lbb(l)=bb(j);laa(l)=aa(j);ltn(l)=tn(j);ly0(l)=y0(j);lye(l)=ye(j)
-      lcs(l)=cs(j);lss(l)=ss(j);lsc(l)=sc(j);lqq(l)=qq(j);lps(l)=ps(j);lbg(l)=merge(1._dp,0._dp,n1(j)>=n2(j))
-      lih(l)=ih(j);lr1(:,l)=ue1(:,j);lr2(:,l)=ue2(:,j)
+      pimvl(l)=pimv(j)
+      bl(l)=bf(j);al(l)=af(j);tl(l)=tnorm(j);y0l(l)=y0(j);yendl(l)=yendf(j)
+      csl(l)=cs(j);ssl(l)=ss(j);scl(l)=scal(j);ql(l)=qf(j);psl(l)=sqrs(j);big1(l)=merge(1._dp,0._dp,rad1(j)>=rad2(j))
+      hfl(l)=hfac(j);unit1l(:,l)=unit1(:,j);unit2l(:,l)=unit2(:,j)
    enddo
    ! The node selectors, and sincos_half's reduction of c/2 (both forms).
    do l=1,m
-      lwu(l)=merge(1._dp,0._dp,(lk2(l)>0).neqv.(lbb(l)>=0))
-      ly00(l)=merge(ly0(l),lye(l),lbb(l)>=0);lab(l)=2*abs(lbb(l))
-      lpk(l)=merge(-1._dp,1._dp,lk2(l)>0);lmt(l)=merge(pi,0._dp,lk2(l)>0)
-      lyr(l)=lc(l)/2;lya(l)=(pio2_hi-lc(l)/2)+pio2_lo
+      wsel(l)=merge(1._dp,0._dp,(pimvl(l)>0).neqv.(bl(l)>=0))
+      ybase(l)=merge(y0l(l),yendl(l),bl(l)>=0);yamp(l)=2*abs(bl(l))
+      psg(l)=merge(-1._dp,1._dp,pimvl(l)>0);fpole(l)=merge(pi,0._dp,pimvl(l)>0)
+      hred(l)=cen(l)/2;hredc(l)=(pio2_hi-cen(l)/2)+pio2_lo
    enddo
    ! 5. sin, cos of c/2 for the trig lists (sincos_half's polynomials; 0 < c < pi).
    do l=1,mb
-      y=merge(lya(l),lyr(l),lyr(l)>pio2_hi/2)
+      y=merge(hredc(l),hred(l),hred(l)>pio2_hi/2)
       z=y*y;zw=z*z;zv=zw*zw
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
       pcs=1+z*(((-rf(2)+z*rf(4))+zw*(-rf(6)+z*rf(8)))+zv*((-rf(10)+z*rf(12))+zw*(-rf(14)+z*rf(16))))
-      lhs(l)=merge(pcs,psn,lc(l)/2>pio2_hi/2);lhc(l)=merge(psn,pcs,lc(l)/2>pio2_hi/2)
+      hsn(l)=merge(pcs,psn,cen(l)/2>pio2_hi/2);hcs(l)=merge(psn,pcs,cen(l)/2>pio2_hi/2)
    enddo
    do l=md+1,m
-      call shch(lc(l)/2,lhs(l),lhc(l))                ! w list (fast_coordinate's shch)
+      call shch(cen(l)/2,hsn(l),hcs(l))                ! w list (fast_coordinate's shch)
    enddo
    ! 6. Nodes (rect_ratio), node by node across each list: trig easy
    !    (4-point), trig 8-node (Gauss-Legendre 8 and the ends), then the X
@@ -1022,15 +1034,15 @@ contains
       do i=1,np
          ui=merge(u4(min(i,4)),u8(i),rg==1)
          do l=lo,hi
-            x=lc(l)+lel(l)*ui
-            sh=lhs(l)*lct(l,i)+lhc(l)*lst(l,i);ch=lhc(l)*lct(l,i)-lhs(l)*lst(l,i)
+            x=cen(l)+hw(l)*ui
+            sh=hsn(l)*tcos(l,i)+hcs(l)*tsin(l,i);ch=hcs(l)*tcos(l,i)-hsn(l)*tsin(l,i)
             sn=2*sh*ch;cn=(ch-sh)*(ch+sh);rsn=1/sn
-            yv=ly00(l)+lab(l)*(lwu(l)*(sh*sh)+(1-lwu(l))*(ch*ch))
-            y1=lpk(l)*lbb(l)*sn
-            ff=(lpk(l)*(x-sn*cn)+lmt(l))*rsqrt2*rsn**3
-            fd=(lpk(l)*sqrt2-3*cn*ff)*rsn
-            q=sqrt(yv);g=yv*ff+laa(l)
-            f=1/(q*g-ltn(l))
+            yv=ybase(l)+yamp(l)*(wsel(l)*(sh*sh)+(1-wsel(l))*(ch*ch))
+            y1=psg(l)*bl(l)*sn
+            ff=(psg(l)*(x-sn*cn)+fpole(l))*rsqrt2*rsn**3
+            fd=(psg(l)*sqrt2-3*cn*ff)*rsn
+            q=sqrt(yv);g=yv*ff+al(l)
+            f=1/(q*g-tl(l))
             fv(l,i)=f
             f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
          enddo
@@ -1041,18 +1053,18 @@ contains
       do i=1,np
          ui=merge(u4(min(i,4)),u8(i),rg==1)
          do l=lo,hi
-            x=lc(l)+lel(l)*ui
+            x=cen(l)+hw(l)*ui
             z=x*x
             ser=((c7(1)+x*c7(2))+z*(c7(3)+x*c7(4)))+z*z*((c7(5)+x*c7(6))+z*(c7(7)+x*c7(8)))
             ser1=((c7(2)+x*2*c7(3))+z*(3*c7(4)+x*4*c7(5)))+z*z*((5*c7(6)+x*6*c7(7))+z*7*c7(8))
-            yv=ly0(l)+lbb(l)*x*ser;y1=lbb(l)*(ser+x*ser1)
+            yv=y0l(l)+bl(l)*x*ser;y1=bl(l)*(ser+x*ser1)
             pn=((((mp5(6)*x+mp5(5))*x+mp5(4))*x+mp5(3))*x+mp5(2))*x+mp5(1)
             pd=((((mq5(6)*x+mq5(5))*x+mq5(4))*x+mq5(3))*x+mq5(2))*x+1
             dpn=(((5*mp5(6)*x+4*mp5(5))*x+3*mp5(4))*x+2*mp5(3))*x+mp5(2)
             dpd=(((5*mq5(6)*x+4*mq5(5))*x+3*mq5(4))*x+2*mq5(3))*x+mq5(2)
             rpd=1/pd;ff=pn*rpd;fd=(dpn-ff*dpd)*rpd
-            q=sqrt(yv);g=yv*ff+laa(l)
-            f=1/(q*g-ltn(l))
+            q=sqrt(yv);g=yv*ff+al(l)
+            f=1/(q*g-tl(l))
             fv(l,i)=f
             f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
          enddo
@@ -1063,25 +1075,25 @@ contains
    !     by the sign of b.
    do i=1,4
       do l=md+1,m
-         x=lc(l)+lel(l)*u4(i)
-         sh=lhs(l)*lct(l,i)+lhc(l)*lst(l,i);ch=lhc(l)*lct(l,i)+lhs(l)*lst(l,i)
+         x=cen(l)+hw(l)*u4(i)
+         sh=hsn(l)*tcos(l,i)+hcs(l)*tsin(l,i);ch=hcs(l)*tcos(l,i)+hsn(l)*tsin(l,i)
          sn=2*sh*ch;cn=1+2*sh**2;rsn=1/sn
-         yv=ly0(l)-2*lbb(l)*sh**2;y1=-lbb(l)*sn
+         yv=y0l(l)-2*bl(l)*sh**2;y1=-bl(l)*sn
          q=sqrt(yv)
-         gl=((ly0(l)+lbb(l))*cn-lbb(l))*rsn**2-yv*x*rsn**3
-         g1l=(ly0(l)+lbb(l))*rsn-2*((ly0(l)+lbb(l))*cn-lbb(l))*cn*rsn**3-(y1*x+yv)*rsn**3+3*yv*x*cn*rsn**4
-         fl=1/(q*gl*rsqrt2-ltn(l))
-         fwa(l,i)=fl;f1wa(l,i)=-(.5_dp*y1/q*gl+q*g1l)*rsqrt2*fl**2
+         gl=((y0l(l)+bl(l))*cn-bl(l))*rsn**2-yv*x*rsn**3
+         g1l=(y0l(l)+bl(l))*rsn-2*((y0l(l)+bl(l))*cn-bl(l))*cn*rsn**3-(y1*x+yv)*rsn**3+3*yv*x*cn*rsn**4
+         fl=1/(q*gl*rsqrt2-tl(l))
+         flong(l,i)=fl;f1long(l,i)=-(.5_dp*y1/q*gl+q*g1l)*rsqrt2*fl**2
          ff=(sn*cn-x)*rsqrt2*rsn**3
          fd=(sqrt2-3*cn*ff)*rsn
-         g=yv*ff+laa(l)
-         fs=1/(q*g-ltn(l))
-         fwb(l,i)=fs;f1wb(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*fs**2
+         g=yv*ff+al(l)
+         fs=1/(q*g-tl(l))
+         fshort(l,i)=fs;f1short(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*fs**2
       enddo
    enddo
    do i=1,4
       do l=md+1,m
-         fv(l,i)=merge(fwa(l,i),fwb(l,i),lbb(l)<0);f1v(l,i)=merge(f1wa(l,i),f1wb(l,i),lbb(l)<0)
+         fv(l,i)=merge(flong(l,i),fshort(l,i),bl(l)<0);f1v(l,i)=merge(f1long(l,i),f1short(l,i),bl(l)<0)
       enddo
    enddo
    ! 7. Moments in rect_ratio's order (4-point: nodes and ends weighted;
@@ -1089,7 +1101,7 @@ contains
    do rg=1,3
       lo=merge(1,merge(mb+1,md+1,rg==2),rg==1);hi=merge(ma,merge(mc,m,rg==2),rg==1)
       do l=lo,hi
-         el=lel(l)
+         el=hw(l)
          q0=(w4(1)*f1v(l,1)+w4(3)*f1v(l,3))+(w4(2)*f1v(l,2)+w4(4)*f1v(l,4))
          q1=(w4(1)*(el*u4(1)*f1v(l,1)+fv(l,1))+w4(3)*(el*u4(3)*f1v(l,3)+fv(l,3))) &
             +(w4(2)*(el*u4(2)*f1v(l,2)+fv(l,2))+w4(4)*(el*u4(4)*f1v(l,4)+fv(l,4)))
@@ -1098,13 +1110,13 @@ contains
          q0=fv(l,3)-fv(l,4)-el*q0
          q1=el*(fv(l,3)+fv(l,4))-el*q1
          q2=el*el*(fv(l,3)-fv(l,4))-el*q2
-         dd=q1/q0;ldd(l)=dd;lde(l)=abs(q2/q0-dd*dd)
+         dd=q1/q0;offs(l)=dd;errest(l)=abs(q2/q0-dd*dd)
       enddo
    enddo
    do rg=1,2
       lo=merge(ma+1,mc+1,rg==1);hi=merge(mb,md,rg==1)
       do l=lo,hi
-         el=lel(l)
+         el=hw(l)
          q0=0;q1=0;q2=0;t0=0;t1=0;t2=0
          do i=1,n8-3,2
             x=el*u8(i)
@@ -1119,133 +1131,133 @@ contains
          q0=fv(l,n8-1)-fv(l,n8)-el*(q0+t0)
          q1=el*(fv(l,n8-1)+fv(l,n8))-el*(q1+t1)
          q2=el*el*(fv(l,n8-1)-fv(l,n8))-el*(q2+t2)
-         dd=q1/q0;ldd(l)=dd;lde(l)=abs(q2/q0-dd*dd)
+         dd=q1/q0;offs(l)=dd;errest(l)=abs(q2/q0-dd*dd)
       enddo
    enddo
    ! 7a. Trig lists: the root and rotate's series (|h| < 1/4: |dd| < L <= pi/8).
    do l=1,mb
-      dd=ldd(l)
-      lx(l)=lc(l)+dd
+      dd=offs(l)
+      root(l)=cen(l)+dd
       p=dd/2;q=-p*p;e2t=q*q;e4t=e2t*e2t
       si=p*(1+q*(((rf(3)+q*rf(5))+e2t*(rf(7)+q*rf(9)))+e4t*(rf(11)+q*rf(13))))
       co=1+q*(((rf(2)+q*rf(4))+e2t*(rf(6)+q*rf(8)))+e4t*((rf(10)+q*rf(12))+e2t*rf(14)))
-      lh0(l)=lhs(l);lc0(l)=lhc(l)
-      lhs(l)=lh0(l)*co+lc0(l)*si;lhc(l)=lc0(l)*co-lh0(l)*si
+      hsn0(l)=hsn(l);hcs0(l)=hcs(l)
+      hsn(l)=hsn0(l)*co+hcs0(l)*si;hcs(l)=hcs0(l)*co-hsn0(l)*si
    enddo
    ! 7w. The w list: the root and rotate's series for sinh, cosh (|h| < 1/4).
    do l=md+1,m
-      dd=ldd(l)
-      lx(l)=lc(l)+dd
+      dd=offs(l)
+      root(l)=cen(l)+dd
       p=dd/2;q=p*p;e2t=q*q;e4t=e2t*e2t
       si=p*(1+q*(((rf(3)+q*rf(5))+e2t*(rf(7)+q*rf(9)))+e4t*(rf(11)+q*rf(13))))
       co=1+q*(((rf(2)+q*rf(4))+e2t*(rf(6)+q*rf(8)))+e4t*((rf(10)+q*rf(12))+e2t*rf(14)))
-      lh0(l)=lhs(l);lc0(l)=lhc(l)
-      lhs(l)=lh0(l)*co+lc0(l)*si;lhc(l)=lc0(l)*co+lh0(l)*si
+      hsn0(l)=hsn(l);hcs0(l)=hcs(l)
+      hsn(l)=hsn0(l)*co+hcs0(l)*si;hcs(l)=hcs0(l)*co+hsn0(l)*si
    enddo
    ! 7b. X lists: v = sqrt(X) at the root and sin, cos of v/2 (fast_accept
-   !     kind 0; X > 0 for an ellipse, else solve_chunk).
+   !     kind 0; X > 0 for an ellipse, else staged_block).
    do l=mb+1,md
-      lx(l)=lc(l)+ldd(l)
-      y=sqrt(abs(lx(l)))/2
-      lyr(l)=(pio2_hi-y)+pio2_lo;lc(l)=y
+      root(l)=cen(l)+merge(0._dp,offs(l),parabl(l)+serrootl(l)>0)   ! no rectangle: parabola, series root
+      y=sqrt(abs(root(l)))/2
+      hred(l)=(pio2_hi-y)+pio2_lo;cen(l)=y
    enddo
    do l=mb+1,md
-      y=merge(lyr(l),lc(l),lc(l)>pio2_hi/2)
+      y=merge(hred(l),cen(l),cen(l)>pio2_hi/2)
       z=y*y;zw=z*z;zv=zw*zw
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
       pcs=1+z*(((-rf(2)+z*rf(4))+zw*(-rf(6)+z*rf(8)))+zv*((-rf(10)+z*rf(12))+zw*(-rf(14)+z*rf(16))))
-      lse(l)=merge(pcs,psn,lc(l)>pio2_hi/2);lce(l)=merge(psn,pcs,lc(l)>pio2_hi/2)
-      lh0(l)=0;lc0(l)=0
+      srad(l)=merge(pcs,psn,cen(l)>pio2_hi/2);crad(l)=merge(psn,pcs,cen(l)>pio2_hi/2)
+      hsn0(l)=0;hcs0(l)=0
    enddo
    do l=mb+1,md
       ! sinh, cosh of w/2 = sqrt(-X)/2 (shch's Taylor series; |w/2| < 1/2)
-      y=lc(l);z=y*y;zw=z*z;zv=zw*zw
-      lsh(l)=y*(1+z*(((rf(3)+z*rf(5))+zw*(rf(7)+z*rf(9)))+zv*(rf(11)+z*rf(13))))
-      lch(l)=1+z*(((rf(2)+z*rf(4))+zw*(rf(6)+z*rf(8)))+zv*((rf(10)+z*rf(12))+zw*rf(14)))
+      y=cen(l);z=y*y;zw=z*z;zv=zw*zw
+      shx(l)=y*(1+z*(((rf(3)+z*rf(5))+zw*(rf(7)+z*rf(9)))+zv*(rf(11)+z*rf(13))))
+      chx(l)=1+z*(((rf(2)+z*rf(4))+zw*(rf(6)+z*rf(8)))+zv*((rf(10)+z*rf(12))+zw*rf(14)))
    enddo
    do l=mb+1,md
-      lhs(l)=merge(lsh(l),lse(l),lhx(l)>0);lhc(l)=merge(lch(l),lce(l),lhx(l)>0)
+      hsn(l)=merge(shx(l),srad(l),hyp(l)>0);hcs(l)=merge(chx(l),crad(l),hyp(l)>0)
    enddo
    ! 8. Velocities (radial and transverse, k > 0): y at the root and both
    !    forms of the radial term, then the selections and the vectors.
    do l=1,m
       ! both conics' radial-form inputs (velocities' k > 0 and k = -1 branches, their order)
-      sh=lhs(l);ch=lhc(l)
-      c=(ch-sh)*(ch+sh);lse(l)=(2*sh*ch)**2
-      lce(l)=merge(-c,c,lk2(l)>0)
+      sh=hsn(l);ch=hcs(l)
+      c=(ch-sh)*(ch+sh);srad(l)=(2*sh*ch)**2
+      crad(l)=merge(-c,c,pimvl(l)>0)
       shv=sh*sh;chv=ch*ch
-      ab2=2*lbb(l)
-      lyv(l)=merge(ly0(l),lye(l),lbb(l)>=0)+ab2*merge(merge(chv,shv,lk2(l)>0),-merge(shv,chv,lk2(l)>0),lbb(l)>=0)
-      lsh(l)=1+2*sh*sh;lch(l)=-(2*sh*ch)**2
-      lyy(l)=ly0(l)-2*lbb(l)*sh*sh
+      ab2=2*bl(l)
+      yroot(l)=merge(y0l(l),yendl(l),bl(l)>=0)+ab2*merge(merge(chv,shv,pimvl(l)>0),-merge(shv,chv,pimvl(l)>0),bl(l)>=0)
+      shx(l)=1+2*sh*sh;chx(l)=-(2*sh*ch)**2
+      yhyp(l)=y0l(l)-2*bl(l)*sh*sh
    enddo
    do l=1,m
-      lbp(l)=merge(1._dp,0._dp,lhx(l)>0.and.lbb(l)>0.and.lyy(l)<ly0(l)/4)  ! hyperbolic branch-point step
-      lce(l)=merge(lsh(l),lce(l),lhx(l)>0);lse(l)=merge(lch(l),lse(l),lhx(l)>0);lyv(l)=merge(lyy(l),lyv(l),lhx(l)>0)
+      bpoint(l)=merge(1._dp,0._dp,hyp(l)>0.and.bl(l)>0.and.yhyp(l)<y0l(l)/4)  ! hyperbolic branch-point step
+      crad(l)=merge(shx(l),crad(l),hyp(l)>0);srad(l)=merge(chx(l),srad(l),hyp(l)>0);yroot(l)=merge(yhyp(l),yroot(l),hyp(l)>0)
    enddo
    ! velocities' branch-point step (short-way hyperbolas with y < y0/4):
    ! y from T = sqrt(y)*(y*F+a) = t, its half-angle functions, Lagrange f,g.
    do l=1,m
-      lfg(l)=lnf(l)
-      if(lbp(l)==0)cycle
-      sh=lhs(l);ch=lhc(l);wq=merge(lx(l),sqrt(abs(lx(l))),lw(l)>0)
-      call fhyp_d(wq,2*sh*ch,lce(l),fh,f1h);fh=lyv(l)*fh
-      if(fh<laa(l))then
-         y=(ltn(l)/(fh+laa(l)))**2
-         sh=sqrt((ly0(l)-y)/(2*lbb(l)));ch=sqrt(1+sh*sh)
-         lce(l)=1+2*sh*sh;lse(l)=-(2*sh*ch)**2;lyv(l)=y;lfg(l)=1
+      fgl(l)=nearl(l)
+      if(bpoint(l)==0)cycle
+      sh=hsn(l);ch=hcs(l);wq=merge(root(l),sqrt(abs(root(l))),wlist(l)>0)
+      call fhyp_d(wq,2*sh*ch,crad(l),fh,f1h);fh=yroot(l)*fh
+      if(fh<al(l))then
+         y=(tl(l)/(fh+al(l)))**2
+         sh=sqrt((y0l(l)-y)/(2*bl(l)));ch=sqrt(1+sh*sh)
+         crad(l)=1+2*sh*sh;srad(l)=-(2*sh*ch)**2;yroot(l)=y;fgl(l)=1
       else
-         lse(l)=f1h                                      ! as in velocities
+         srad(l)=f1h                                      ! as in velocities
       endif
    enddo
    do l=1,m
-      p=sign(1.0_dp,laa(l));c=lce(l);s=lse(l)
-      lda(l)=p*lcs(l)-c
-      ldb(l)=(s-lss(l)*lss(l))/(p*lcs(l)+c)
-      lsg(l)=merge(1._dp,0._dp,p*lcs(l)*c>0.and.abs(p*lcs(l)+c)>0.5_dp)
+      p=sign(1.0_dp,al(l));c=crad(l);s=srad(l)
+      rada(l)=p*csl(l)-c
+      radb(l)=(s-ssl(l)*ssl(l))/(p*csl(l)+c)
+      radsel(l)=merge(1._dp,0._dp,p*csl(l)*c>0.and.abs(p*csl(l)+c)>0.5_dp)
    enddo
    do l=1,m
-      p=sign(1.0_dp,laa(l))
-      dc=merge(ldb(l),lda(l),lsg(l)>0)
-      y=sqrt2/sqrt(lyv(l)*lsc(l))
-      dc=y*dc;p=y*p*lcs(l)*lqq(l);s=y*lss(l)
-      ipv=1/lps(l)
-      s1=merge(1._dp,lps(l),lbg(l)>0);s2=merge(lps(l),1._dp,lbg(l)>0)
-      sh=merge(1._dp,ipv,lbg(l)>0);ch=merge(ipv,1._dp,lbg(l)>0)
+      p=sign(1.0_dp,al(l))
+      dc=merge(radb(l),rada(l),radsel(l)>0)
+      y=sqrt2/sqrt(yroot(l)*scl(l))
+      dc=y*dc;p=y*p*csl(l)*ql(l);s=y*ssl(l)
+      ipv=1/psl(l)
+      s1=merge(1._dp,psl(l),big1(l)>0);s2=merge(psl(l),1._dp,big1(l)>0)
+      sh=merge(1._dp,ipv,big1(l)>0);ch=merge(ipv,1._dp,big1(l)>0)
       vr1=dc-p*sh;vt1=s*s2*sh
       vr2=-(dc+p*ch);vt2=s*s1*ch
-      e1=lr1(:,l);e2=lr2(:,l)
-      h(1)=(e1(2)*e2(3)-e1(3)*e2(2))*lih(l);h(2)=(e1(3)*e2(1)-e1(1)*e2(3))*lih(l);h(3)=(e1(1)*e2(2)-e1(2)*e2(1))*lih(l)
-      lv1(1,l)=vr1*e1(1)+vt1*(h(2)*e1(3)-h(3)*e1(2))
-      lv1(2,l)=vr1*e1(2)+vt1*(h(3)*e1(1)-h(1)*e1(3))
-      lv1(3,l)=vr1*e1(3)+vt1*(h(1)*e1(2)-h(2)*e1(1))
-      lv2(1,l)=vr2*e2(1)+vt2*(h(2)*e2(3)-h(3)*e2(2))
-      lv2(2,l)=vr2*e2(2)+vt2*(h(3)*e2(1)-h(1)*e2(3))
-      lv2(3,l)=vr2*e2(3)+vt2*(h(1)*e2(2)-h(2)*e2(1))
+      e1=unit1l(:,l);e2=unit2l(:,l)
+      h(1)=(e1(2)*e2(3)-e1(3)*e2(2))*hfl(l);h(2)=(e1(3)*e2(1)-e1(1)*e2(3))*hfl(l);h(3)=(e1(1)*e2(2)-e1(2)*e2(1))*hfl(l)
+      vel1(1,l)=vr1*e1(1)+vt1*(h(2)*e1(3)-h(3)*e1(2))
+      vel1(2,l)=vr1*e1(2)+vt1*(h(3)*e1(1)-h(1)*e1(3))
+      vel1(3,l)=vr1*e1(3)+vt1*(h(1)*e1(2)-h(2)*e1(1))
+      vel2(1,l)=vr2*e2(1)+vt2*(h(2)*e2(3)-h(3)*e2(2))
+      vel2(2,l)=vr2*e2(2)+vt2*(h(3)*e2(1)-h(1)*e2(3))
+      vel2(3,l)=vr2*e2(3)+vt2*(h(1)*e2(2)-h(2)*e2(1))
    enddo
    do l=1,m
-      if(lfg(l)==0.or..not.(lcs(l)>.3_dp))cycle
-      j=ix(l)
-      call fg_velocities(zr1(:,j),zr2(:,j),lyv(l),lsc(l),nint(dj(j)),lv1(:,l),lv2(:,l))
+      if(fgl(l)==0.or..not.(csl(l)>.3_dp))cycle
+      j=zof(l)
+      call fg_velocities(zp1(:,j),zp2(:,j),yroot(l),scl(l),nint(dsgn(j)),vel1(:,l),vel2(:,l))
    enddo
    ! 9. Results to the chunk (scalar). A non-finite ratio or velocity, or a
    !    rotation that cancelled (rotate recomputes there; never seen), goes
-   !    to solve_chunk.
+   !    to staged_block.
    do l=1,m
-      j=zj(ix(l))
-      if(lhx(l)>0.and.lw(l)==0)then
+      j=zcase(zof(l))
+      if(hyp(l)>0.and.wlist(l)==0)then
          ! hyperbolic X: X < 0 at the root, w/2 inside shch's series range
-         if(.not.(abs(ldd(l))<huge(x).and.lx(l)<0.and.lc(l)<.5_dp))cycle
-      elseif(.not.(abs(ldd(l))<huge(x).and.lx(l)>0.and.abs(lhs(l))>=abs(lh0(l))/4.and.abs(lhc(l))>=abs(lc0(l))/4))then
+         if(.not.(abs(offs(l))<huge(x).and.root(l)<0.and.cen(l)<.5_dp))cycle
+      elseif(.not.((abs(offs(l))<huge(x).or.parabl(l)+serrootl(l)>0).and.(root(l)>0.or.parabl(l)>0).and.abs(hsn(l))>=abs(hsn0(l))/4.and.abs(hcs(l))>=abs(hcs0(l))/4))then
          cycle
       endif
-      if(.not.(all(ieee_is_finite(lv1(:,l))).and.all(ieee_is_finite(lv2(:,l)))))cycle
+      if(.not.(all(ieee_is_finite(vel1(:,l))).and.all(ieee_is_finite(vel2(:,l)))))cycle
       ok(j)=.true.
-      v1(:,j)=lv1(:,l);v2(:,j)=lv2(:,l)
-      statc(j)=merge(2,0,lde(l)>1e-8_dp*lrb(l)*lel(l))
-      if(hv(ix(l))<1e-4_dp)halfc(j)=1                    ! nearly collinear (geometry's half flag)
+      v1(:,j)=vel1(:,l);v2(:,j)=vel2(:,l)
+      statc(j)=merge(2,0,errest(l)>1e-8_dp*rbl(l)*hw(l).and.parabl(l)+serrootl(l)==0)
+      if(sinth(zof(l))<1e-4_dp)halfc(j)=1                    ! nearly collinear (geometry's half flag)
    enddo
-   end subroutine lean_chunk
+   end subroutine vector_block
 
 
    ! Zero-height thin rectangle on [c-L,c+L], L=2**(-kr): Gauss-Legendre
@@ -1292,7 +1304,7 @@ contains
       real(dp),dimension(n1+2)::uu,wq,ct,st,f,f1
       real(dp)::pn,pd,dpn,dpd,rpd,x2
       real(dp)::el,q0,q1,q2,r0,r1,r2,fa,fb,x,sh,ch,sn,cn,rs,yv,y1,ff,ff1,q,g,g1,ser,ser1,pk,y00,ab,mt,sb,cb
-      integer::np,j,n
+      integer::np,j
       logical::lw,us
       el=pow2m(kr)
       if(easy)then

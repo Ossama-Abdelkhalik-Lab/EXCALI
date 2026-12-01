@@ -1174,3 +1174,57 @@ Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns:
 | Per-block gating of the hyperbola loops | No gain on ellipses, +3–5 ns on mixed sets |
 
 **Observation (general path, not changed).** In `velocities`, when the branch-point test passes (b > 0, y < y0/4) but y*F >= a, `s` keeps `fhyp_d`'s derivative and then enters the radial form. Across zero_rev, adversarial, sweep_zero, dev and kinds, all 15,229 branch-point entries took the other branch, so the path has not been reached. `lean_chunk` copies it unchanged.
+
+## One batch path, one scalar path; the parabola and series roots vectorized (2026-12-01)
+
+**Structure.** `excali_batch` runs blocks of 32 cases through `batch_block`. Each block runs `vector_block` (formerly `lean_chunk`), then `staged_block` (formerly `solve_chunk`) on the cases it leaves. `excali_one` is the scalar path.
+
+- **vector_block** takes every zero-revolution case except the fastest hyperbolas (t/tp < 0.1). That now includes:
+  - the parabola itself (v = 0);
+  - a near-window series that is already the root (fin). Both take no rectangle (dd = de = 0), as in the stages.
+- **staged_block** takes multiple revolutions, the fastest hyperbolas, collinear endpoints, invalid input, and any case `vector_block` declines.
+
+**Renames and removals.**
+- **Names:** `vector_block`'s arrays have descriptive names (packed lists: `cen`, `hw`, `hsn`/`hcs`, `offs`, `errest`, `root`, …).
+- **Removed:**
+  - `staged_block`'s unused plane-normal argument;
+  - the unused `cser` constant;
+  - unused locals.
+- **Check:** the renames and removals are verified bit-identical on 15 sets (zero_rev, adversarial, harness_mixed, sweep_zero, dev, infeasible, multirev, sweep_multi, tiny, kinds, fold, mstress2, mcliff_l, mband, map1; about 1.2 million cases).
+
+**Tried and not kept: sending everything vector_block leaves to excali_one.** This would have removed `staged_block`, with `mrev_table` cases inside `vector_block`. It was slower everywhere:
+
+| Set | staged_block | excali_one |
+|---|---|---|
+| fold | 394 ns | 505 ns |
+| adversarial | 193 ns | 210 ns |
+| multirev | 180 ns | 184 ns |
+| zero_rev | 115 ns | 118 ns |
+
+`staged_block` runs the stages across the block, so the processor overlaps independent cases; one `excali_one` call at a time cannot. The multiple-revolution table cases were no faster vectorized (184 vs 180 ns), because the per-case `mrev_table` dominates.
+
+**Code-generation sensitivity.** Adding the parabola first cost 5–6 ns on every set, including sets with no parabola:
+- **Bisection:** the cause was the combination of two harmless-looking edits in the scalar half-width loop (a merge on the half-width exponent and an `.or.` in the list test). Each alone cost at most 1 ns.
+- **Fix:** an integer blend for the exponent, and the no-rectangle override applied where the root is formed rather than in the moments loops, brought it back to within 1–2 ns.
+- **Earlier:** the same effect defeated the per-block gating of the hyperbola loops.
+
+**Timing** (M1, OpenMP off, shuffled, best of 9 × 3; ns per case, batch):
+
+| Set | staged only | before (main) | after |
+|---|---|---|---|
+| zero_rev | 142.1 | 115.3 | 116.9 |
+| harness_mixed | 110.0 | 103.3 | 102.7 |
+| adversarial | 187.0 | 193.5 | 191.2 |
+| sweep_zero | 136.8 | 108.4 | 109.2 |
+| kinds | 145.9 | 129.7 | 130.3 |
+| multirev | 179.4 | 179.5 | 179.2 |
+| fold | 396.3 | 395.7 | 396.4 |
+| mstress2 | 132.2 | 133.2 | 131.4 |
+| zero_rev cases v1 solves | 125 | 74.6 | 75.9 |
+
+**Accuracy.**
+- **Statuses and half flags:** batch and single agree on 14 of the 15 sets.
+- **The exception:** on the fold stress set, 4 of 19,200 cases report status 2 (low confidence) in the batch and 0 in `excali_one`. The error estimate sits at its threshold there, and the two copies of the stages round differently. This predates this change (`main` before it has the same 4 cases).
+- **Velocities:** unchanged except the parabola and series-root cases, which now come from `vector_block`. Against the quad reference, harness_mixed's parabolic class has p50 1.27/1.29 eps and mean 1.4/1.4.
+- **Linux x86-64** (Docker): statuses and half flags identical.
+- **OpenMP:** output bit-identical to serial. CTest 4/4 with and without OpenMP.

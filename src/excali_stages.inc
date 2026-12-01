@@ -1,5 +1,5 @@
-   ! The solver's stages, included in the contains part of both solve_chunk
-   ! (batches) and excali_one (single cases), so each host has its own
+   ! The solver's stages, included in the contains part of both staged_block
+   ! (the batch path's staged block) and excali_one (the scalar path), so each host has its own
    ! internal copy that the compiler can inline; the formulas exist once.
 
       ! Transfer frame, normalized by the larger radius: unit vectors, the
