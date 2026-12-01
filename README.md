@@ -6,7 +6,7 @@ The extended solver is a **new implementation of EXCALI v1's thin-rectangle rati
 
 ## Build and test
 
-Requires CMake 3.20+ and GNU Fortran. OpenMP distributes the blocks of `excali_batch` (batches above 128 cases) and the original kernels' batch cases; use `-DEXCALI_OPENMP=OFF` for a serial build.
+Requires CMake 3.20+ and GNU Fortran. OpenMP distributes the blocks of `excali_batch` (batches above 128 cases) and the original kernels' batch cases; use `-DEXCALI_OPENMP=OFF` for a serial build. Extra compiler flags go in `-DEXCALI_EXTRA_FLAGS="..."`, which is appended after the libraries' own `-O3 -ffree-line-length-none -fno-fast-math`. Flags in `CMAKE_Fortran_FLAGS` come before those, so `-fno-fast-math` silently resets any that fast-math controls (such as `-fno-trapping-math`).
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
