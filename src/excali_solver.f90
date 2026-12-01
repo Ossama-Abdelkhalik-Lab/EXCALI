@@ -39,6 +39,7 @@ module excali_solver
    ! Easy cases (starter within 0.3% of the bound): 4-point Gauss-Lobatto
    ! (nodes +-1/sqrt5, weight 5/6; ends weight 1/6, their derivatives used)
    ! on a rectangle of half-width R/64, same layout (nodes, then ends +1,-1).
+   real(dp),parameter :: s5=sqrt(5._dp)
    real(dp),parameter :: u4(4)=[1/sqrt(5._dp),-1/sqrt(5._dp),1._dp,-1._dp],w4(4)=[5._dp/6,5._dp/6,1._dp/6,1._dp/6]
    real(dp),protected :: c4f(4,0:kmax)=reshape([((cos(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
    real(dp),protected :: s4f(4,0:kmax)=reshape([((sin(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
@@ -121,7 +122,7 @@ contains
    integer,optional,intent(in)  :: nrev,branch
    real(dp),optional,intent(in) :: plane_normal(3)
    type(frame) :: g
-   real(dp) :: x,c,hs,hc,wb,lb,ub,dd,de,rb,el,vs,chord,semi
+   real(dp) :: x,c,hs,hc,wb,lb,ub,dd,de,rb,el
    integer :: m,br,k,kd,kr
    logical :: fast,near,fin,easy
    m=0;br=-1
@@ -133,33 +134,8 @@ contains
    if(status/=-4)return
    fast=.false.;near=.false.;fin=.false.;easy=.false.;rb=0;kr=0;lb=0;ub=pi;hs=0;hc=1;dd=0;de=0;wb=0
    if(m>0)then
-      ! Multiple revolutions: the cheap bound, the tables, the fold.
-      chord=sqrt((g%rn1-g%rn2)**2+4*g%rn1*g%rn2*g%ss**2);semi=(g%rn1+g%rn2+chord)/2
-      status=5
-      if(g%t>=m*pi*semi*sqrt(semi)/sqrt2*(1-1e-12_dp)) &
-         call mrev_table(g%a/(sqrt2*semi)/(1+sqrt(chord/semi)),semi,g%t,m,br,x,k,vs,status)
-      if(status==2)then
-         call mrev_fold(g,m,br,vs,x,status);k=1
-      endif
-      fast=status==1
-      if(status==3)then
-         status=1;x=vs                             ! t = t_min: the root is v* itself
-      elseif(status/=5)then
-         status=-4
-      endif
+      call mrev_start(g,m,br,k,x,lb,ub,hs,hc,status,fast)
       if(status==5)return
-      if(br<0)then
-         ub=vs
-      else
-         lb=vs
-      endif
-      if(k==1.and.x>.75_dp*pi)then
-         x=pi-x;k=2
-      endif
-      if(k==2)then                                 ! distance from the upper pole
-         el=lb;lb=pi-ub;ub=pi-el
-      endif
-      if(status==1)call sincos_half(x,hs,hc)
    else
       call zero_rev_start(g,k,x,wb,fin,near,easy)
       fast=x>0.or.k==0
@@ -595,7 +571,7 @@ contains
    real(dp),intent(out) :: v1c(3,nc),v2c(3,nc)
    integer,intent(out)  :: statc(nc),halfc(nc)
    type(frame) :: gc(nb)
-   real(dp) :: xc(nb),cc(nb),hsc(nb),hcc(nb),wbc(nb),lbc(nb),ubc(nb),ddc(nb),dec(nb),rbc(nb),elc,vsc,chord,semi
+   real(dp) :: xc(nb),cc(nb),hsc(nb),hcc(nb),wbc(nb),lbc(nb),ubc(nb),ddc(nb),dec(nb),rbc(nb),elc
    integer :: kc(nb),kd(nb),krc(nb),j
    logical :: fast(nb),nearc(nb),finc(nb),easyc(nb)
    ! Stage 1: geometry; the multi-revolution tables.
@@ -606,35 +582,7 @@ contains
       call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j))
       if(statc(j)/=-4)cycle
       lbc(j)=0;ubc(j)=pi;finc(j)=.false.
-      if(nrev(j)>0)then
-         ! Every ellipse through both points has a>=s/2, so T > m*2*pi*(s/2)**1.5
-         ! (within 31% of the minimum time) rejects most infeasible times.
-         chord=sqrt((gc(j)%rn1-gc(j)%rn2)**2+4*gc(j)%rn1*gc(j)%rn2*gc(j)%ss**2);semi=(gc(j)%rn1+gc(j)%rn2+chord)/2
-         statc(j)=5
-         if(gc(j)%t>=nrev(j)*pi*semi*sqrt(semi)/sqrt2*(1-1e-12_dp)) &
-            call mrev_table(gc(j)%a/(sqrt2*semi)/(1+sqrt(chord/semi)),semi,gc(j)%t,nrev(j),branch(j),xc(j),kc(j),vsc,statc(j))
-         if(statc(j)==2)then
-            call mrev_fold(gc(j),nrev(j),branch(j),vsc,xc(j),statc(j));kc(j)=1
-         endif
-         fast(j)=statc(j)==1
-         if(statc(j)==3)then
-            statc(j)=1;xc(j)=vsc                    ! t = t_min: the root is v* itself
-         elseif(statc(j)/=5)then
-            statc(j)=-4
-         endif
-         if(branch(j)<0)then
-            ubc(j)=vsc
-         else
-            lbc(j)=vsc
-         endif
-         if(kc(j)==1.and.xc(j)>.75_dp*pi)then
-            xc(j)=pi-xc(j);kc(j)=2
-         endif
-         if(kc(j)==2)then                           ! distance from the upper pole
-            elc=lbc(j);lbc(j)=pi-ubc(j);ubc(j)=pi-elc
-         endif
-         if(statc(j)==1)call sincos_half(xc(j),hsc(j),hcc(j))
-      endif
+      if(nrev(j)>0)call mrev_start(gc(j),nrev(j),branch(j),kc(j),xc(j),lbc(j),ubc(j),hsc(j),hcc(j),statc(j),fast(j))
    enddo
    ! Stage 2: the zero-revolution region selector (its own loop: inside the
    ! geometry loop it costs 5-10 ns per solve in code generation), then the
@@ -709,20 +657,19 @@ contains
    real(dp),dimension(nb+1)::hredc,cen,rbl,hw,hsn,hcs,wsel,ybase,yamp,psg,fpole,bl,al,tl,y0l,yendl,csl,ssl,scl,ql,psl,big1,hfl,pimvl, &
       offs,errest,root,hred,hsn0,hcs0,yroot,rada,radb,radsel
    real(dp)::zp1(3,nb),zp2(3,nb),ztof(nb),unit1(3,nb),unit2(3,nb),tcos(nb+1,n8),tsin(nb+1,n8),fv(nb,n8),f1v(nb,n8),unit1l(3,nb+1),unit2l(3,nb+1),vel1(3,nb),vel2(3,nb)
-   integer::zcase(nb),nz,zof(nb+1),list(nb),kexpw(nb),i,j,l,m,kr,ma,mb,mc,lcount(0:5),loff(0:5),rg,lo,hi,np
+   integer::zcase(nb),nz,zof(nb+1),list(nb),kexpw(nb),i,j,l,m,kr,ma,mb,mc,lcount(0:4),loff(0:4),rg,lo,hi,np
    real(dp)::ser,ser1,pn,pd,dpn,dpd,rpd,t0,t1,t2,ui
    real(dp)::e1(3),e2(3),h(3),hn,rs,dc,sl,x,sh,ch,sn,cn,rsn,yv,y1,ff,fd,q,g,f,yy,z,psn,pcs, &
-      q0,q1,q2,el,p,c,s,y,dd,s1,s2,vr1,vr2,vt1,vt2,u,co,si,shv,chv,ab2,ipv
+      q0,q1,q2,el,p,c,s,y,dd,d,s1,s2,vr1,vr2,vt1,vt2,u,co,si,shv,chv,ab2,ipv
       ! Hyperbolas with the X series (kind 0, X = -w**2 < 0): hx flags them.
    real(dp),dimension(nb)::hyptype,wbr,wha,whb,whm,whx,wxsel
    real(dp),dimension(nb+1)::hyp,shx,chx,crad,srad,yhyp,bpoint
    real(dp)::sw,wbv
    ! w-coordinate hyperbolas (kind -1, tabh beyond xser): their list ends the
-   ! packing (md+1..m); lw flags them, lfg the branch point's Lagrange f,g.
+   ! packing (mc+1..m); lw flags them, lfg the branch point's Lagrange f,g.
    real(dp),dimension(nb)::wwa,ww1,ww2,ww3
    real(dp),dimension(nb+1)::wlist,fgl
    real(dp)::flong(nb,4),fshort(nb,4),f1long(nb,4),f1short(nb,4),gl,g1l,fl,fs,fh,f1h
-   integer::md
    real(dp)::wq,dtn
    ! The near-parabolic window (|t-tp| <= 3.1% tp): the series starter, X
    ! lists, Lagrange f,g velocities (velocities' fine flag); nrj marks it.
@@ -891,8 +838,8 @@ contains
       coord(j)=merge(vtab(j),coord(j),tabcase(j)>0);pimv(j)=merge(tabval(j),pimv(j),tabcase(j)>0)
    enddo
    ! 4. Rectangle kind and half-width (fast_coordinate), then the packing
-   !    (scalar, branch-free) into five lists: trig easy, trig 8-node, X easy,
-   !    X 8-node, w; failed starters go to a spare slot nb+1 (staged_block).
+   !    (scalar, branch-free) into four lists: trig easy, trig 8-node, X easy,
+   !    w; the rest go to a spare slot nb+1 (staged_block).
    do j=1,nz
       x=coord(j);y=pi-x
       wtrig(j)=merge(x,y,x<=y)
@@ -936,23 +883,24 @@ contains
       kr=kexp(rbound(j)/merge(64,4,easyr(j)>0))
       kr=kr+(kmax-kr)*nint(parab(j));kexpw(j)=kr
       list(j)=merge(merge(1,3,trig(j)>0)+merge(0,1,easyr(j)>0),0,coord(j)+parab(j)>0.and.kr<=kmax)
-      if(hyptype(j)==2.and.list(j)>0)list(j)=5
+      if(list(j)==4)list(j)=0                         ! the X series with 8 nodes: staged_block (never seen)
+      if(hyptype(j)==2.and.list(j)>0)list(j)=4
       lcount(list(j))=lcount(list(j))+1
    enddo
-   m=lcount(1)+lcount(2)+lcount(3)+lcount(4)+lcount(5)
+   m=lcount(1)+lcount(2)+lcount(3)+lcount(4)
    if(m==0)return
-   ma=lcount(1);mb=ma+lcount(2);mc=mb+lcount(3);md=mc+lcount(4)
-   loff(0)=nb;loff(1)=0;loff(2)=ma;loff(3)=mb;loff(4)=mc;loff(5)=md
+   ma=lcount(1);mb=ma+lcount(2);mc=mb+lcount(3)
+   loff(0)=nb;loff(1)=0;loff(2)=ma;loff(3)=mb;loff(4)=mc
    do j=1,nz
       l=loff(list(j))+1;loff(list(j))=loff(list(j))+merge(1,0,list(j)>0)
       kr=min(kexpw(j),kmax)
-      zof(l)=j;cen(l)=merge(coord(j),merge(-1._dp,1._dp,hyptype(j)>0)*(coord(j)*coord(j)),list(j)<=2.or.list(j)==5);rbl(l)=rbound(j);hw(l)=pow2m(kr)
-      hyp(l)=merge(1._dp,0._dp,hyptype(j)>0);wlist(l)=merge(1._dp,0._dp,list(j)==5);nearl(l)=nearw(j);parabl(l)=parab(j);serrootl(l)=serroot(j)
+      zof(l)=j;cen(l)=merge(coord(j),merge(-1._dp,1._dp,hyptype(j)>0)*(coord(j)*coord(j)),list(j)<=2.or.list(j)==4);rbl(l)=rbound(j);hw(l)=pow2m(kr)
+      hyp(l)=merge(1._dp,0._dp,hyptype(j)>0);wlist(l)=merge(1._dp,0._dp,list(j)==4);nearl(l)=nearw(j);parabl(l)=parab(j);serrootl(l)=serroot(j)
       if(list(j)==1)then
          tcos(l,1:4)=c4f(:,kr);tsin(l,1:4)=s4f(:,kr)
       elseif(list(j)==2)then
          tcos(l,:)=c8f(:,kr);tsin(l,:)=s8f(:,kr)
-      elseif(list(j)==5)then
+      elseif(list(j)==4)then
          tcos(l,1:4)=ch4f(:,kr);tsin(l,1:4)=sh4f(:,kr)
       endif
       pimvl(l)=pimv(j)
@@ -975,12 +923,11 @@ contains
       pcs=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+p*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
       hsn(l)=merge(pcs,psn,cen(l)/2>pio2_hi/2);hcs(l)=merge(psn,pcs,cen(l)/2>pio2_hi/2)
    enddo
-   do l=md+1,m
+   do l=mc+1,m
       call shch(cen(l)/2,hsn(l),hcs(l))                ! w list (fast_coordinate's shch)
    enddo
-   ! 6. Nodes (rect_ratio), node by node across each list: trig easy
-   !    (4-point), trig 8-node (Gauss-Legendre 8 and the ends), then the X
-   !    series with each rule.
+   ! 6. Nodes (rect_ratio), node by node across each list: trig (4-point,
+   !    then Gauss-Legendre 8 and the ends), the X series (4-point).
    do rg=1,2
       lo=merge(1,ma+1,rg==1);hi=merge(ma,mb,rg==1);np=merge(4,n8,rg==1)
       do i=1,np
@@ -1000,11 +947,9 @@ contains
          enddo
       enddo
    enddo
-   do rg=1,2
-      lo=merge(mb+1,mc+1,rg==1);hi=merge(mc,md,rg==1);np=merge(4,n8,rg==1)
-      do i=1,np
-         ui=merge(u4(min(i,4)),u8(i),rg==1)
-         do l=lo,hi
+      do i=1,4
+         ui=u4(i)
+         do l=mb+1,mc
             x=cen(l)+hw(l)*ui
             z=x*x
             ser=((c7(1)+x*c7(2))+z*(c7(3)+x*c7(4)))+z*z*((c7(5)+x*c7(6))+z*(c7(7)+x*c7(8)))
@@ -1021,12 +966,11 @@ contains
             f1v(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*f*f
          enddo
       enddo
-   enddo
    ! 6c. The w list's nodes (rect_ratio's hyperbolic case, 4-point rule):
    !     both ways' forms (each with its own division) stored, then selected
    !     by the sign of b.
    do i=1,4
-      do l=md+1,m
+      do l=mc+1,m
          x=cen(l)+hw(l)*u4(i)
          sh=hsn(l)*tcos(l,i)+hcs(l)*tsin(l,i);ch=hcs(l)*tcos(l,i)+hsn(l)*tsin(l,i)
          sn=2*sh*ch;cn=1+2*sh**2;rsn=1/sn
@@ -1044,25 +988,34 @@ contains
       enddo
    enddo
    do i=1,4
-      do l=md+1,m
+      do l=mc+1,m
          fv(l,i)=merge(flong(l,i),fshort(l,i),bl(l)<0);f1v(l,i)=merge(f1long(l,i),f1short(l,i),bl(l)<0)
       enddo
    enddo
    ! 7. Moments in rect_ratio's order, per list (the 4-point rule weights its
    !    ends; the 8-node rule takes them as fb, fa), the root and its error.
-   do rg=1,5
-      lo=merge(1,merge(ma+1,merge(mb+1,merge(mc+1,md+1,rg==4),rg==3),rg==2),rg==1)
-      hi=merge(ma,merge(mb,merge(mc,merge(md,m,rg==4),rg==3),rg==2),rg==1)
-      np=merge(4,n8,mod(rg,2)==1)
+   do rg=1,4
+      lo=merge(1,merge(ma+1,merge(mb+1,mc+1,rg==3),rg==2),rg==1)
+      hi=merge(ma,merge(mb,merge(mc,m,rg==3),rg==2),rg==1)
+      np=merge(n8,4,rg==2)
       do l=lo,hi
          el=hw(l)
+         if(np==4)then
+            ! 4-point Gauss-Lobatto in closed form (times 6; nodes +-1/sqrt5, ends)
+            d=fv(l,3)-fv(l,4);sh=fv(l,3)+fv(l,4);ch=fv(l,1)-fv(l,2);x=fv(l,1)+fv(l,2)
+            q0=6*d-el*(5*(f1v(l,1)+f1v(l,2))+(f1v(l,3)+f1v(l,4)))
+            q1=5*(sh-x)-el*(s5*(f1v(l,1)-f1v(l,2))+(f1v(l,3)-f1v(l,4)))
+            q2=4*d-2*s5*ch-el*((f1v(l,1)+f1v(l,2))+(f1v(l,3)+f1v(l,4)))
+            dd=q1/q0;offs(l)=el*dd;errest(l)=el*el*abs(q2/q0-dd*dd)
+            cycle
+         endif
          q0=0;q1=0;q2=0;t0=0;t1=0;t2=0
-         do i=1,merge(np-1,np-3,np==4),2
-            x=el*merge(u4(min(i,4)),u8(i),np==4);ui=merge(w4(min(i,4)),w8(i),np==4)
+         do i=1,n8-3,2                                    ! Gauss-Legendre 8 (rect_ratio's order)
+            x=el*u8(i);ui=w8(i)
             q0=q0+ui*f1v(l,i)
             q1=q1+ui*(x*f1v(l,i)+fv(l,i))
             q2=q2+ui*x*(x*f1v(l,i)+2*fv(l,i))
-            x=el*merge(u4(min(i+1,4)),u8(i+1),np==4);ui=merge(w4(min(i+1,4)),w8(i+1),np==4)
+            x=el*u8(i+1);ui=w8(i+1)
             t0=t0+ui*f1v(l,i+1)
             t1=t1+ui*(x*f1v(l,i+1)+fv(l,i+1))
             t2=t2+ui*x*(x*f1v(l,i+1)+2*fv(l,i+1))
@@ -1083,7 +1036,7 @@ contains
       hsn(l)=hsn0(l)*co+hcs0(l)*si;hcs(l)=hcs0(l)*co-hsn0(l)*si
    enddo
    ! 7w. The w list: the root and rotate's series for sinh, cosh (|h| < 1/4).
-   do l=md+1,m
+   do l=mc+1,m
       dd=offs(l)
       root(l)=cen(l)+dd
       p=dd/2
@@ -1093,12 +1046,12 @@ contains
    enddo
    ! 7b. X lists: v = sqrt(X) at the root and sin, cos of v/2 (fast_accept
    !     kind 0; X > 0 for an ellipse, else staged_block).
-   do l=mb+1,md
+   do l=mb+1,mc
       root(l)=cen(l)+merge(0._dp,offs(l),parabl(l)+serrootl(l)>0)   ! no rectangle: parabola, series root
       y=sqrt(abs(root(l)))/2
       hred(l)=(pio2_hi-y)+pio2_lo;cen(l)=y
    enddo
-   do l=mb+1,md
+   do l=mb+1,mc
       y=merge(hred(l),cen(l),cen(l)>pio2_hi/2)
       z=y*y;q=z*z;p=q*q
       psn=y+y*z*(((-rf(3)+z*rf(5))+q*(-rf(7)+z*rf(9)))+p*((-rf(11)+z*rf(13))-q*rf(15)))
@@ -1106,12 +1059,12 @@ contains
       srad(l)=merge(pcs,psn,cen(l)>pio2_hi/2);crad(l)=merge(psn,pcs,cen(l)>pio2_hi/2)
       hsn0(l)=0;hcs0(l)=0
    enddo
-   do l=mb+1,md
+   do l=mb+1,mc
       ! sinh, cosh of w/2 = sqrt(-X)/2 (shch's Taylor series; |w/2| < 1/2)
       y=cen(l)
       call taylor_sc(y,y*y,shx(l),chx(l))
    enddo
-   do l=mb+1,md
+   do l=mb+1,mc
       hsn(l)=merge(shx(l),srad(l),hyp(l)>0);hcs(l)=merge(chx(l),crad(l),hyp(l)>0)
    enddo
    ! 8. Velocities (radial and transverse, k > 0): y at the root and both
@@ -1142,8 +1095,6 @@ contains
          y=(tl(l)/(fh+al(l)))**2
          sh=sqrt((y0l(l)-y)/(2*bl(l)));ch=sqrt(1+sh*sh)
          crad(l)=1+2*sh*sh;srad(l)=-(2*sh*ch)**2;yroot(l)=y;fgl(l)=1
-      else
-         srad(l)=f1h                                      ! as in velocities
       endif
    enddo
    do l=1,m
@@ -1336,6 +1287,13 @@ contains
       ! pole: it monitors the result (status 2 when large), it never re-solves.
       ! Two interleaved partial sums shorten the dependent chain.
       fb=f(np-1);fa=f(np)
+      if(easy)then
+         ! 4-point Gauss-Lobatto in closed form (times 6)
+         q0=6*(fb-fa)-el*(5*(f1(1)+f1(2))+(f1(3)+f1(4)))
+         q1=5*((fb+fa)-(f(1)+f(2)))-el*(s5*(f1(1)-f1(2))+(f1(3)-f1(4)))
+         q2=4*(fb-fa)-2*s5*(f(1)-f(2))-el*((f1(1)+f1(2))+(f1(3)+f1(4)))
+         dd=q1/q0;de=el*el*abs(q2/q0-dd*dd);dd=el*dd
+      else
       q0=0;q1=0;q2=0;r0=0;r1=0;r2=0
       do j=1,merge(np-1,np-3,easy),2
          x=el*uu(j)
@@ -1352,6 +1310,7 @@ contains
       q2=el*el*(fb-fa)-el*(q2+r2)
       dd=q1/q0
       de=abs(q2/q0-dd*dd)
+      endif
       if(.not.(abs(dd)<huge(dd)))then
          ! T-t rounded to exactly 0 at a node or end (f infinite, the ratio
          ! NaN): that point is the root to rounding. Without FMA contraction

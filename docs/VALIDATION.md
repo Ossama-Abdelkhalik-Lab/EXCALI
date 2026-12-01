@@ -1252,3 +1252,42 @@ The source is about 95 lines shorter (`excali_solver.f90` 1,903 → 1,832, `exca
 - **mrev_table:** v is within 2.1% of min(|v-v*|, pole distance); near the fold, v* is within 6e-5 of min(v*, pi-v*). Slices in mu = 1/m by 4-point Lagrange.
 - **OpenMP cutoff:** a parallel region costs 1–2.5 µs per call on Linux (parallel pays from about 40 cases) but 8–50 µs on macOS, where threads are woken per region (from about 300–550 cases). A static schedule measured up to 1.5× slower at large n with 6–8 threads.
 - **excali_one vs a block of one:** the straight-line path is about 20% faster for one case.
+
+## Faster fold and adversarial cases, shorter source (2026-12-01)
+
+**Changes.**
+- **`mrev_fold`:** node trig by angle addition from the tables (no `sincos_half` per node), the GL-8 moments paired and inline, and `rotate` to the corrected v*.
+- **Closed-form 4-point moments** in `rect_ratio` and the vector block.
+- **`mrev_start`:** one stage routine for the multiple-revolution starter, shared by `excali_one` and `staged_block`.
+- **Vector block:** the X-series 8-node list is dropped (empty on every set); such a case would go to `staged_block`.
+- **`velocities`:** the branch-point step's `fhyp_d` derivative goes to its own variable. Before, it overwrote `s` when y*F >= a, a branch never reached in about 15,000 entries.
+- **Tables:** `excali_tables.inc` is written at 16 values per line (`tools/gen_tables.py` too), 1,753 → 915 lines, all 13,440 values identical.
+- **Size:** `excali_solver.f90` + `excali_stages.inc` go from 2,165 to 2,191 lines (#34 base: 1,832 + 333). With the tables, about 810 lines shorter.
+
+**Timing** (M1, shuffled, best of 5 interleaved, ns per case, batch):
+
+| Set | before | after |
+|---|---|---|
+| fold | 392.8 | 332.9 |
+| adversarial | 189.3 | 181.3 |
+| multirev | 178.8 | 177.0 |
+| harness_mixed | 103.3 | 103.3 |
+| zero_rev | 116.0 | 117.6 |
+| zero_rev cases v1 solves | 76.3 | 77.1 |
+
+**Accuracy** against quad-precision references, now including multiple revolutions (harness qv3: qt's v* and branch root with the frame kept in quad):
+- **Zero-revolution sets:** unchanged at every percentile.
+- **multirev:** p50 1.66/1.66, p99 64.8/64.9 eps.
+- **fold:** p50 725/721, p99 21.9M/20.9M eps; differences go both ways (2,367 cases worse by over 2×, 2,478 better).
+- **mstress2:** unchanged.
+- **Statuses:** only 0 ↔ 2 flips (fold 82/83, adversarial 10/11). Batch and single still differ on the same 4 fold cases.
+
+**Tried and not kept** (from an outside review; each timed against the same base):
+
+| Change | Result |
+|---|---|
+| Skip the unused GL-8 endpoint derivatives | +10–15 ns on multiple revolutions (code generation) |
+| Paired GL-8 moments, sqrt2 folded into t | Within noise |
+| First-order jets in mrev_edge's final rectangle | Bit-identical, no measurable gain (path too rare), +40 lines |
+| One-sqrt geometry, b = 2*d*p*cs | +2.4 ns zero_rev, slightly worse multi-rev accuracy |
+| velocities restructured (dc on the radial branch only) | +3 ns multirev |

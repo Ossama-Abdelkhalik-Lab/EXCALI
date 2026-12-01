@@ -55,6 +55,47 @@
          status=-4
       end subroutine
 
+      ! Multiple-revolution starter: the cheap bound (every ellipse through both
+      ! points has a >= s/2, so T > m*pi*(s/2)**1.5*sqrt2 rejects most
+      ! infeasible times), the tables, the fold. stat 1: the root x in
+      ! coordinate k (1: v, 2: pi-v past 3pi/4), fast unless t = t_min (x = v*);
+      ! 5: infeasible; -4: off the tables (mrev_edge). [lo,hi]: the branch's
+      ! bracket in coordinate k (lo = 0, hi = pi on entry); hs, hc at x.
+      pure subroutine mrev_start(g,m,br,k,x,lo,hi,hs,hc,stat,fast)
+         type(frame),intent(in)::g
+         integer,intent(in)::m,br
+         integer,intent(inout)::k
+         real(dp),intent(inout)::x,lo,hi,hs,hc
+         integer,intent(out)::stat
+         logical,intent(out)::fast
+         real(dp)::chord,semi,vs,e
+         chord=sqrt((g%rn1-g%rn2)**2+4*g%rn1*g%rn2*g%ss**2);semi=(g%rn1+g%rn2+chord)/2
+         stat=5
+         if(g%t>=m*pi*semi*sqrt(semi)/sqrt2*(1-1e-12_dp)) &
+            call mrev_table(g%a/(sqrt2*semi)/(1+sqrt(chord/semi)),semi,g%t,m,br,x,k,vs,stat)
+         if(stat==2)then
+            call mrev_fold(g,m,br,vs,x,stat);k=1
+         endif
+         fast=stat==1
+         if(stat==3)then
+            stat=1;x=vs                             ! t = t_min: the root is v* itself
+         elseif(stat/=5)then
+            stat=-4
+         endif
+         if(br<0)then
+            hi=vs
+         else
+            lo=vs
+         endif
+         if(k==1.and.x>.75_dp*pi)then
+            x=pi-x;k=2
+         endif
+         if(k==2)then                                 ! distance from the upper pole
+            e=lo;lo=pi-hi;hi=pi-e
+         endif
+         if(stat==1)call sincos_half(x,hs,hc)
+      end subroutine
+
       ! Multiple revolutions near the fold: v*, the zero of D = T'*sin(v)**4,
       ! by one 8-node ratio at R/8 about the table's value; t_min = T(v*)
       ! decides feasibility (stat 5; stat 3: t = t_min, the root is v*); else
@@ -66,29 +107,55 @@
          real(dp),intent(inout)::vs
          real(dp),intent(out)::x
          integer,intent(out)::stat
-         real(dp)::el,xn(n1),ff(n1),fp(n1),dd(0:3),sn,cn,s,co,fa,fb,err,pt,ut,sg,k,z
-         integer::i
-         el=pow2m(kexp(min(vs,pi-vs)/8));fa=0;fb=0
+         real(dp),parameter::g8wu(h1)=g8w*g8x(1:h1)
+         real(dp)::el,ff(n1),fp(n1),dd(0:3),hs,hc,ct,st,sn,cn,s,co,r1,rs,fa,fb, &
+                   s0,s1,f0,q0,q1,d,pt,ut,sg,k,z
+         integer::i,kr
+         kr=kexp(min(vs,pi-vs)/8);el=pow2m(kr)
+         call sincos_half(vs,hs,hc)
+         fa=0;fb=0
          do i=1,n1+2
             z=vs+el*u8(i)
-            call sincos_half(z,sn,cn)
+            if(kr<=kmax)then
+               ct=c8f(i,kr);st=s8f(i,kr)
+            else
+               ct=1._dp;st=.5_dp*el*u8(i)
+            endif
+            sn=hs*ct+hc*st;cn=hc*ct-hs*st
             call time_derivs(z,m,g%y0,g%yend,g%a,g%b,dd,sn,cn)
             s=2*sn*cn;co=(cn-sn)*(cn+sn)
+            rs=1/s;r1=1/dd(1)
             if(i<=n1)then
-               xn(i)=z;ff(i)=1/(dd(1)*s**4);fp(i)=-(dd(2)*s+4*dd(1)*co)*s**3*ff(i)**2
+               ff(i)=r1*(rs*rs)*(rs*rs)
+               fp(i)=-(dd(2)*r1+4*co*rs)*ff(i)
             elseif(i==n1+1)then
-               fb=1/(dd(1)*s**4)
+               fb=r1*(rs*rs)*(rs*rs)
             else
-               fa=1/(dd(1)*s**4)
+               fa=r1*(rs*rs)*(rs*rs)
             endif
          enddo
-         call global_ratio(n1,ff,fp,fa,fb,vs-el,vs+el,xn,w8(1:n1)*el,vs,x,err)
-         vs=x
-         call sincos_half(vs,sn,cn)
-         call time_derivs(vs,m,g%y0,g%yend,g%a,g%b,dd,sn,cn)
-         pt=dd(0)/g%t                               ! one quantity for both tests
+         s0=0;s1=0;f0=0
+         do i=1,h1
+            s0=s0+g8w(i)*(fp(i)+fp(i+h1))
+            f0=f0+g8w(i)*(ff(i)+ff(i+h1))
+            s1=s1+g8wu(i)*(fp(i)-fp(i+h1))
+         enddo
+         q0=(fb-fa)-el*s0
+         q1=(fb+fa)-f0-el*s1
+         d=el*(q1/q0)
+         if(.not.(abs(d)<huge(d)))then
+            if(.not.(abs(fa)<huge(fa)))d=-el
+            if(.not.(abs(fb)<huge(fb)))d=el
+            do i=1,n1
+               if(.not.(abs(ff(i))<huge(ff(i))))d=el*u8(i)
+            enddo
+         endif
+         vs=vs+d
+         call rotate(1,vs,.5_dp*d,hs,hc)
+         call time_derivs(vs,m,g%y0,g%yend,g%a,g%b,dd,hs,hc)
+         pt=dd(0)/g%t
          stat=5
-         if(pt>1+32*epsilon(pt))return            ! the band of mrev_edge
+         if(pt>1+32*epsilon(pt))return
          stat=3
          if(pt>=1-32*epsilon(pt))return
          ut=cbrt_c(pt);sg=br*sqrt((1-pt)/(1+ut+ut*ut))
@@ -275,7 +342,7 @@
          integer,intent(in)::direction,k
          logical,intent(in)::fine
          real(dp),intent(out)::v1(3),v2(3)
-         real(dp)::p,c,s,y,dc,sh,ch,vr1,vr2,vt1,vt2
+         real(dp)::p,c,s,y,dc,f1h,sh,ch,vr1,vr2,vt1,vt2
          logical::fg
          p=sign(1.0_dp,g%a);fg=fine;sh=sw;ch=dw
          if(k>0)then
@@ -306,7 +373,7 @@
             ! T = sqrt(y)*(y*F+a) = t instead (its error reduced by y*F/(y*F+a)),
             ! and the half-angle functions from y.
             if(g%b>0.and.y<g%y0/4)then
-               call fhyp_d(x,2*sh*ch,c,dc,s);dc=y*dc
+               call fhyp_d(x,2*sh*ch,c,dc,f1h);dc=y*dc        ! f1h: s keeps the radial value
                if(dc<g%a)then
                   y=(g%t/(dc+g%a))**2
                   sh=sqrt((g%y0-y)/(2*g%b));ch=sqrt(1+sh*sh);c=1+2*sh*sh;s=-(2*sh*ch)**2
