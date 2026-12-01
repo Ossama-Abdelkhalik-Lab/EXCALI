@@ -55,15 +55,11 @@
          status=-4
       end subroutine
 
-      ! Multiple revolutions near the fold (|sigma| < 1e-2, or t within the
-      ! table's t_min margin), where the table's v* error (6e-5 of
-      ! R=min(v*,pi-v*)) would dominate |v-v*|. v* is the only zero of
-      ! D = T'*sin(v)**4 near the table's value: one 8-node ratio at R/8. Then
-      ! t_min=T(v*) is exact to rounding and decides feasibility (stat 5; stat
-      ! 3: t = t_min, the root is v*), and the branch root starts from the fold
-      ! series v = v* + k*s*(1 - T3*k*s/(6*T2)), k = sqrt(6 t_min/T2) with T2,
-      ! T3 the second and third derivatives at v*, s = branch*sqrt(1-(t_min/t)**(1/3)),
-      ! within 0.6% of |v-v*| for |s| < 3e-2 (stat 1, vs = v*).
+      ! Multiple revolutions near the fold: v*, the zero of D = T'*sin(v)**4,
+      ! by one 8-node ratio at R/8 about the table's value; t_min = T(v*)
+      ! decides feasibility (stat 5; stat 3: t = t_min, the root is v*); else
+      ! the fold series v = v* + k*s*(1 - T3*k*s/(6*T2)), k = sqrt(6 t_min/T2),
+      ! s = branch*sqrt(1-(t_min/t)**(1/3)) (stat 1, vs = v*).
       pure subroutine mrev_fold(g,m,br,vs,x,stat)
          type(frame),intent(in)::g
          integer,intent(in)::m,br
@@ -127,11 +123,8 @@
          tp=sqrt(g%y0)*(g%y0*sqrt2/3+g%a)
          k=0;x=0;wb=0;fin=.false.;near=.false.;easy=.false.
          if(abs(g%t-tp)<=4*epsilon(tp)*tp)return    ! parabola
-         ! The series window. It must reach u = 0.99 on the hyperbolic side,
-         ! where tabh ends; its second-order starter is within 0.3% of R
-         ! here (2.9% at 0.1, past the budget beyond about 0.2), and windows
-         ! from 0.001 to 0.1 give identical results (the rectangle is
-         ! final). It also selects Lagrange f,g velocities (see velocities).
+         ! The series window (reaching u = 0.99, where tabh ends; its starter is
+         ! within 0.3% of R there). It also selects f,g velocities.
          near=abs(g%t-tp)<=.031_dp*tp
          k=1
          if(g%t<tp)then
@@ -142,10 +135,8 @@
             endif
          endif
          if(near)then
-            ! When the second-order term is below 1e-8 of X the series is exact
-            ! to rounding (the dropped term is its square), while T-t at a
-            ! rectangle's nodes is then only a few hundred ulps and can round
-            ! to 0: the series is the root.
+            ! Second-order term below 1e-8 of X: the series is exact to rounding
+            ! (and T-t at the nodes could round to 0), so it is the root.
             call near_parabola_x(g%y0,g%a,g%b,g%t,tp,u,dt)
             if(u*k>0)x=sqrt(abs(u))
             fin=abs(dt)<1e-8_dp;easy=.true.
@@ -207,15 +198,11 @@
          easy=tau>=-.6_dp
       end subroutine
 
-      ! Coordinate, half-width el and centre half-angle functions of the
-      ! rectangle. Every singularity of 1/(T-t) lies at least R from the root:
-      ! min(v,pi-v) for ellipses (sqrt(y) branch points, mirror root, pole),
-      ! min(w,pi) or min(2w,wb-w,pi) for hyperbolas in w, min(xi,2w,pi) in
-      ! xi=wb-w, |X| near the parabola, the bracket [lo,hi] for m>0. Every
-      ! rectangle has 8 nodes at L=R/4 (R/8 for m>0, where the other branch's
-      ! root can be as close as 2R and t_min's rounding noise is largest),
-      ! rounded down to a power of two by kexp (el<=1 keeps the node tables in
-      ! range): error about (L/2R)**16 <= 8**-16.
+      ! The rectangle's coordinate, half-width el and centre half-angle
+      ! functions. Every singularity of 1/(T-t) is at least R from the root:
+      ! min(v,pi-v) (ellipses), min(w,pi) or min(2w,wb-w,pi) (w),
+      ! min(xi,2w,pi) (xi), |X| near the parabola, the bracket for m>0.
+      ! el = R/4 (R/8 for m>0, R/64 easy), floored to a power of two.
       pure subroutine fast_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc,easy)
          integer,intent(in)::k,m
          real(dp),intent(in)::x,y0,b,wb,lo,hi
@@ -277,16 +264,11 @@
          ok=x>0
       end subroutine
 
-      ! Velocities from the root x in coordinate k with half-angle functions
-      ! sw, dw: radial and transverse components, cancellation-free, or
-      ! Lagrange f,g from the exact inputs near the parabola (fine) and the
-      ! short-way branch point. Given the exact root the radial form is the
-      ! more accurate (2-3 eps); f,g is there for endpoints that nearly
-      ! coincide (theta -> 0, r1 ~ r2), where p*cs-c and s-ss**2 cancel and
-      ! the radial form lost up to 1e3 eps on the reference dataset (f,g: 2).
-      ! f,g divides by g ~ cos(theta/2): its error grows like 1/cs (14 eps at
-      ! cs 0.3-0.4, 40 at 0.1-0.2), crossing the radial form's between cs
-      ! 0.2 and 0.4, hence cs > 0.3.
+      ! Velocities from the root x in coordinate k, half-angle functions sw, dw:
+      ! the cancellation-free radial/transverse form, or Lagrange f,g from the
+      ! exact inputs near the parabola (fine) and the short-way branch point,
+      ! where the radial form cancels for nearly coincident endpoints. f,g's
+      ! error grows like 1/cos(theta/2), so it is used only for cs > 0.3.
       pure subroutine velocities(g,r1,r2,direction,k,x,sw,dw,fine,v1,v2)
          type(frame),intent(in)::g
          real(dp),intent(in)::r1(3),r2(3),x,sw,dw
@@ -320,13 +302,9 @@
             p=sign(1.0_dp,g%a)
          else
             y=g%y0-2*g%b*sh*sh
-            ! Short way near the branch point, y cancels; T = sqrt(y)*(y*F+a) = t
-            ! gives it with that error reduced by y*F/(y*F+a) when a
-            ! dominates, and the half-angle functions follow from it in
-            ! cancellation-free form. Measured against quad references:
-            ! without this step 38 eps (p99) at 1-w/wb ~ 1e-2; y0/2 and y0/4
-            ! give identical results (3.5 eps), y0/8 switches too late
-            ! (twice the error at 1-w/wb ~ 0.05).
+            ! Short way near the branch point y cancels: take y from
+            ! T = sqrt(y)*(y*F+a) = t instead (its error reduced by y*F/(y*F+a)),
+            ! and the half-angle functions from y.
             if(g%b>0.and.y<g%y0/4)then
                call fhyp_d(x,2*sh*ch,c,dc,s);dc=y*dc
                if(dc<g%a)then
