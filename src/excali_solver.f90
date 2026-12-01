@@ -709,18 +709,21 @@ contains
    include 'excali_stages.inc'
    end subroutine solve_chunk
 
-   ! The common case in excali_batch: zero-revolution ellipses off the
-   ! near-parabolic window, in any transfer plane geometry defines (half =
-   ! 1 below |sin(theta)| = 1e-4 as in geometry). Starters as in
-   ! zero_rev_start (tabe, long_d below tau = -0.9), rectangles as in
-   ! fast_coordinate: the easy 4-point rule at R/64 for tau >= -0.6, else 8
-   ! Gauss-Legendre nodes at R/4, in v or pi-v (kinds 1, 2) or the X series
-   ! below xser (kind 0). The formulas are the stages' (geometry,
-   ! zero_rev_start, fast_coordinate, rect_ratio, fast_accept, velocities),
-   ! evaluated across the chunk in vectorizable loops; results match
-   ! solve_chunk to rounding, statuses and half flags exactly. ok(j) false
-   ! hands case j to solve_chunk (hyperbolas, the near window, multiple
-   ! revolutions, invalid input, collinear points).
+   ! The zero-revolution cases of excali_batch, in any transfer plane
+   ! geometry defines (half = 1 below |sin(theta)| = 1e-4 as in geometry):
+   ! ellipses (tabe, long_d below tau = -0.9), hyperbolas with t/tp >= 0.1
+   ! (tabh; X series or w), and the near-parabolic window (the series
+   ! reversion), with zero_rev_start's choices. Rectangles as in
+   ! fast_coordinate: the easy 4-point rule at R/64 (tau >= -0.6, tabh, the
+   ! near window), else 8 Gauss-Legendre nodes at R/4; velocities as in
+   ! velocities, including the short-way branch-point step and Lagrange f,g.
+   ! The formulas are the stages', evaluated across the chunk in
+   ! vectorizable loops (the table reads, the branch-point step and f,g per
+   ! case); results match solve_chunk to rounding, statuses and half flags
+   ! exactly. ok(j) false hands case j to solve_chunk: multiple
+   ! revolutions, hyperbolas with t/tp < 0.1 (closed form, xi), the
+   ! parabola, a near-window series that is already the root, invalid
+   ! input, collinear points.
    subroutine lean_chunk(nc,r1,r2,tofc,dirc,nrev,v1,v2,statc,halfc,ok)
    integer,intent(in)::nc,dirc(nc),nrev(nc)
    real(dp),intent(in)::r1(3,nc),r2(3,nc),tofc(nc)
@@ -742,11 +745,26 @@ contains
    real(dp),dimension(nb+1)::lya,lc,lrb,lel,lhs,lhc,lwu,ly00,lab,lpk,lmt,lbb,laa,ltn,ly0,lye,lcs,lss,lsc,lqq,lps,lbg,lih,lk2, &
       ldd,lde,lx,lyr,lh0,lc0,lyv,lda,ldb,lsg
    real(dp)::zr1(3,nb),zr2(3,nb),ztf(nb),ue1(3,nb),ue2(3,nb),lct(nb+1,n8),lst(nb+1,n8),fv(nb,n8),f1v(nb,n8),lr1(3,nb+1),lr2(3,nb+1),lv1(3,nb),lv2(3,nb)
-   integer::zj(nb),mz,ix(nb+1),kc(nb),krj(nb),i,j,l,m,kr,ma,mb,mc,cnt(0:4),off(0:4),rg,lo,hi,np
+   integer::zj(nb),mz,ix(nb+1),kc(nb),krj(nb),i,j,l,m,kr,ma,mb,mc,cnt(0:5),off(0:5),rg,lo,hi,np
    real(dp)::ser,ser1,pn,pd,dpn,dpd,rpd,t0,t1,t2,ui
    real(dp)::e1(3),e2(3),h(3),hn,rs,dc,sl,x,sh,ch,sn,cn,rsn,yv,y1,ff,fd,q,g,f,yy,z,zw,zv,psn,pcs, &
       q0,q1,q2,el,p,c,s,y,dd,s1,s2,vr1,vr2,vt1,vt2,u,uc,co,si,e2t,e4t,shv,chv,ab2,ipv
    logical::k2
+   ! Hyperbolas with the X series (kind 0, X = -w**2 < 0): hx flags them.
+   real(dp),dimension(nb)::hx,wbj,yh,ybh,ymh,yxh,yxs
+   real(dp),dimension(nb+1)::lhx,lsh,lch,lce,lse,lyy,lbp
+   real(dp)::sw,wbv
+   ! w-coordinate hyperbolas (kind -1, tabh beyond xser): their list ends the
+   ! packing (md+1..m); lw flags them, lfg the branch point's Lagrange f,g.
+   real(dp),dimension(nb)::qwa,qw1,qw2,qw3
+   real(dp),dimension(nb+1)::lw,lfg,lwv
+   real(dp)::fwa(nb,4),fwb(nb,4),f1wa(nb,4),f1wb(nb,4),gl,g1l,fl,fs,fh,f1h
+   integer::md
+   real(dp)::wq,dtn
+   ! The near-parabolic window (|t-tp| <= 3.1% tp): the series starter, X
+   ! lists, Lagrange f,g velocities (velocities' fine flag); nrj marks it.
+   real(dp)::nrj(nb)
+   real(dp),dimension(nb+1)::lnf
    real(dp),parameter::pio2_hi=1.5707963267948966_dp,pio2_lo=6.123233995736766e-17_dp
    ! 0. Input checks and packing of the valid zero-revolution cases (scalar);
    !    a chunk without any returns at once (multiple revolutions pay nothing).
@@ -836,8 +854,44 @@ contains
       ws3(j)=-.5_dp*(p*(p-1))*(p-3);ws4(j)=(1._dp/6)*(p*(p-1))*(p-2)
    enddo
    do j=1,mz
-      xc(j)=0;kq(j)=0;ez(j)=0;tu(j)=0;sd(j)=0
-      if(.not.(hv(j)>=32*epsilon(x).and.tn(j)-tp(j)>.031_dp*tp(j)))cycle
+      xc(j)=0;kq(j)=0;ez(j)=0;tu(j)=0;sd(j)=0;hx(j)=0;wbj(j)=0;nrj(j)=0
+      if(.not.(hv(j)>=32*epsilon(x)))cycle
+      if(abs(tn(j)-tp(j))<=.031_dp*tp(j))then
+         ! zero_rev_start's near window: k = 1 (t > tp) or -1, the branch
+         ! point for the short-way hyperbola, the series reversion in X.
+         ! The parabola itself and a series that is already the root (fin)
+         ! go to solve_chunk.
+         if(abs(tn(j)-tp(j))<=4*epsilon(tp(j))*tp(j))cycle
+         wbv=0
+         if(tn(j)<tp(j).and.bb(j)>0)then
+            sw=sqrt(y0(j)/(2*bb(j)))
+            wbv=2*log1p_c(sw+sw*sw/(1+sqrt(1+sw*sw)))
+         endif
+         call near_parabola_x(y0(j),aa(j),bb(j),tn(j),tp(j),u,dtn)
+         if(.not.(u*merge(-1,1,tn(j)<tp(j))>0).or.abs(dtn)<1e-8_dp)cycle
+         x=sqrt(abs(u))
+         if(.not.(x<xser))cycle
+         xc(j)=x;ez(j)=1;nrj(j)=1;wbj(j)=wbv
+         if(tn(j)<tp(j))hx(j)=1
+         cycle
+      endif
+      if(tp(j)-tn(j)>.031_dp*tp(j))then
+         ! Hyperbola off the near window (zero_rev_start): tabh for t/tp >=
+         ! 0.1, the short-way branch point wb; only the X series stays here.
+         u=tn(j)/tp(j)
+         if(u<tabh_u0)cycle
+         wbv=0
+         if(bb(j)>0)then
+            sw=sqrt(y0(j)/(2*bb(j)))
+            wbv=2*log1p_c(sw+sw*sw/(1+sqrt(1+sw*sw)))
+         endif
+         x=table_w(tau(j),u,wbv)
+         if(x>0)then
+            xc(j)=x;hx(j)=merge(1,2,x<xser);ez(j)=1;wbj(j)=wbv   ! 1: X series, 2: w
+         endif
+         cycle
+      endif
+      if(.not.(tn(j)-tp(j)>.031_dp*tp(j)))cycle
       if(tau(j)<-.9_dp)then
          x=long_d(tn(j)/((-bb(j))*sqrt(-bb(j))),sqrt(2*ye(j)/(-bb(j))))
          if(x>.25_dp*pi)then
@@ -881,6 +935,21 @@ contains
       yt(j)=merge(x,y,x<=y)
       c=x*x
       ya(j)=merge(2*c,xwin-c,2*c<=xwin-c);yb(j)=c+2*y0(j)/(bb(j)+y0(j)/2)
+      yh(j)=merge(c,xwin-c,c<=xwin-c);ybh(j)=wbj(j)*wbj(j)-c      ! hyperbolic X: |X|, xwin-|X|, wb**2-|X|
+   enddo
+   do j=1,mz
+      ymh(j)=merge(ybh(j),yh(j),ybh(j)<yh(j))
+      x=xc(j);qwa(j)=merge(x,pi,x<=pi)
+      c=2*x;y=wbj(j)-x;qw1(j)=merge(c,y,c<=y)
+   enddo
+   do j=1,mz
+      qw2(j)=merge(qw1(j),pi,qw1(j)<=pi)
+   enddo
+   do j=1,mz
+      qw3(j)=merge(qw2(j),qwa(j),bb(j)>0)
+   enddo
+   do j=1,mz
+      yxh(j)=merge(ymh(j),yh(j),bb(j)>0)
    enddo
    do j=1,mz
       ym(j)=merge(yb(j),ya(j),yb(j)<ya(j))
@@ -891,26 +960,36 @@ contains
       yx(j)=merge(ym(j),ya(j),bb(j)>0)
    enddo
    do j=1,mz
-      yy2(j)=merge(yt(j),yx(j),tg(j)>0)
+      yxs(j)=merge(yxh(j),yx(j),hx(j)>0)
+   enddo
+   do j=1,mz
+      yy2(j)=merge(yt(j),yxs(j),tg(j)>0)
+   enddo
+   do j=1,mz
+      yy2(j)=merge(qw3(j),yy2(j),hx(j)==2)
    enddo
    cnt=0
    do j=1,mz
       kr=kexp(yy2(j)/merge(64,4,ez(j)>0));krj(j)=kr
       kc(j)=merge(merge(1,3,tg(j)>0)+merge(0,1,ez(j)>0),0,xc(j)>0.and.kr<=kmax)
+      if(hx(j)==2.and.kc(j)>0)kc(j)=5
       cnt(kc(j))=cnt(kc(j))+1
    enddo
-   m=cnt(1)+cnt(2)+cnt(3)+cnt(4)
+   m=cnt(1)+cnt(2)+cnt(3)+cnt(4)+cnt(5)
    if(m==0)return
-   ma=cnt(1);mb=ma+cnt(2);mc=mb+cnt(3)
-   off(0)=nb;off(1)=0;off(2)=ma;off(3)=mb;off(4)=mc
+   ma=cnt(1);mb=ma+cnt(2);mc=mb+cnt(3);md=mc+cnt(4)
+   off(0)=nb;off(1)=0;off(2)=ma;off(3)=mb;off(4)=mc;off(5)=md
    do j=1,mz
       l=off(kc(j))+1;off(kc(j))=off(kc(j))+merge(1,0,kc(j)>0)
       kr=min(krj(j),kmax)
-      ix(l)=j;lc(l)=merge(xc(j),xc(j)*xc(j),kc(j)<=2);lrb(l)=yy2(j);lel(l)=pow2m(kr)
+      ix(l)=j;lc(l)=merge(xc(j),merge(-1._dp,1._dp,hx(j)>0)*(xc(j)*xc(j)),kc(j)<=2.or.kc(j)==5);lrb(l)=yy2(j);lel(l)=pow2m(kr)
+      lhx(l)=merge(1._dp,0._dp,hx(j)>0);lw(l)=merge(1._dp,0._dp,kc(j)==5);lnf(l)=nrj(j)
       if(kc(j)==1)then
          lct(l,1:4)=c4f(:,kr);lst(l,1:4)=s4f(:,kr)
       elseif(kc(j)==2)then
          lct(l,:)=c8f(:,kr);lst(l,:)=s8f(:,kr)
+      elseif(kc(j)==5)then
+         lct(l,1:4)=ch4f(:,kr);lst(l,1:4)=sh4f(:,kr)
       endif
       lk2(l)=kq(j)
       lbb(l)=bb(j);laa(l)=aa(j);ltn(l)=tn(j);ly0(l)=y0(j);lye(l)=ye(j)
@@ -931,6 +1010,9 @@ contains
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
       pcs=1+z*(((-rf(2)+z*rf(4))+zw*(-rf(6)+z*rf(8)))+zv*((-rf(10)+z*rf(12))+zw*(-rf(14)+z*rf(16))))
       lhs(l)=merge(pcs,psn,lc(l)/2>pio2_hi/2);lhc(l)=merge(psn,pcs,lc(l)/2>pio2_hi/2)
+   enddo
+   do l=md+1,m
+      call shch(lc(l)/2,lhs(l),lhc(l))                ! w list (fast_coordinate's shch)
    enddo
    ! 6. Nodes (rect_ratio), node by node across each list: trig easy
    !    (4-point), trig 8-node (Gauss-Legendre 8 and the ends), then the X
@@ -955,7 +1037,7 @@ contains
       enddo
    enddo
    do rg=1,2
-      lo=merge(mb+1,mc+1,rg==1);hi=merge(mc,m,rg==1);np=merge(4,n8,rg==1)
+      lo=merge(mb+1,mc+1,rg==1);hi=merge(mc,md,rg==1);np=merge(4,n8,rg==1)
       do i=1,np
          ui=merge(u4(min(i,4)),u8(i),rg==1)
          do l=lo,hi
@@ -976,10 +1058,36 @@ contains
          enddo
       enddo
    enddo
+   ! 6c. The w list's nodes (rect_ratio's hyperbolic case, 4-point rule):
+   !     both ways' forms (each with its own division) stored, then selected
+   !     by the sign of b.
+   do i=1,4
+      do l=md+1,m
+         x=lc(l)+lel(l)*u4(i)
+         sh=lhs(l)*lct(l,i)+lhc(l)*lst(l,i);ch=lhc(l)*lct(l,i)+lhs(l)*lst(l,i)
+         sn=2*sh*ch;cn=1+2*sh**2;rsn=1/sn
+         yv=ly0(l)-2*lbb(l)*sh**2;y1=-lbb(l)*sn
+         q=sqrt(yv)
+         gl=((ly0(l)+lbb(l))*cn-lbb(l))*rsn**2-yv*x*rsn**3
+         g1l=(ly0(l)+lbb(l))*rsn-2*((ly0(l)+lbb(l))*cn-lbb(l))*cn*rsn**3-(y1*x+yv)*rsn**3+3*yv*x*cn*rsn**4
+         fl=1/(q*gl*rsqrt2-ltn(l))
+         fwa(l,i)=fl;f1wa(l,i)=-(.5_dp*y1/q*gl+q*g1l)*rsqrt2*fl**2
+         ff=(sn*cn-x)*rsqrt2*rsn**3
+         fd=(sqrt2-3*cn*ff)*rsn
+         g=yv*ff+laa(l)
+         fs=1/(q*g-ltn(l))
+         fwb(l,i)=fs;f1wb(l,i)=-(.5_dp*y1/q*g+q*(y1*ff+yv*fd))*fs**2
+      enddo
+   enddo
+   do i=1,4
+      do l=md+1,m
+         fv(l,i)=merge(fwa(l,i),fwb(l,i),lbb(l)<0);f1v(l,i)=merge(f1wa(l,i),f1wb(l,i),lbb(l)<0)
+      enddo
+   enddo
    ! 7. Moments in rect_ratio's order (4-point: nodes and ends weighted;
    !    8-node: the interior nodes, ends as fb, fa), the root and its error.
-   do rg=1,2
-      lo=merge(1,mb+1,rg==1);hi=merge(ma,mc,rg==1)
+   do rg=1,3
+      lo=merge(1,merge(mb+1,md+1,rg==2),rg==1);hi=merge(ma,merge(mc,m,rg==2),rg==1)
       do l=lo,hi
          el=lel(l)
          q0=(w4(1)*f1v(l,1)+w4(3)*f1v(l,3))+(w4(2)*f1v(l,2)+w4(4)*f1v(l,4))
@@ -994,7 +1102,7 @@ contains
       enddo
    enddo
    do rg=1,2
-      lo=merge(ma+1,mc+1,rg==1);hi=merge(mb,m,rg==1)
+      lo=merge(ma+1,mc+1,rg==1);hi=merge(mb,md,rg==1)
       do l=lo,hi
          el=lel(l)
          q0=0;q1=0;q2=0;t0=0;t1=0;t2=0
@@ -1024,30 +1132,74 @@ contains
       lh0(l)=lhs(l);lc0(l)=lhc(l)
       lhs(l)=lh0(l)*co+lc0(l)*si;lhc(l)=lc0(l)*co-lh0(l)*si
    enddo
+   ! 7w. The w list: the root and rotate's series for sinh, cosh (|h| < 1/4).
+   do l=md+1,m
+      dd=ldd(l)
+      lx(l)=lc(l)+dd
+      p=dd/2;q=p*p;e2t=q*q;e4t=e2t*e2t
+      si=p*(1+q*(((rf(3)+q*rf(5))+e2t*(rf(7)+q*rf(9)))+e4t*(rf(11)+q*rf(13))))
+      co=1+q*(((rf(2)+q*rf(4))+e2t*(rf(6)+q*rf(8)))+e4t*((rf(10)+q*rf(12))+e2t*rf(14)))
+      lh0(l)=lhs(l);lc0(l)=lhc(l)
+      lhs(l)=lh0(l)*co+lc0(l)*si;lhc(l)=lc0(l)*co+lh0(l)*si
+   enddo
    ! 7b. X lists: v = sqrt(X) at the root and sin, cos of v/2 (fast_accept
    !     kind 0; X > 0 for an ellipse, else solve_chunk).
-   do l=mb+1,m
+   do l=mb+1,md
       lx(l)=lc(l)+ldd(l)
       y=sqrt(abs(lx(l)))/2
       lyr(l)=(pio2_hi-y)+pio2_lo;lc(l)=y
    enddo
-   do l=mb+1,m
+   do l=mb+1,md
       y=merge(lyr(l),lc(l),lc(l)>pio2_hi/2)
       z=y*y;zw=z*z;zv=zw*zw
       psn=y+y*z*(((-rf(3)+z*rf(5))+zw*(-rf(7)+z*rf(9)))+zv*((-rf(11)+z*rf(13))-zw*rf(15)))
       pcs=1+z*(((-rf(2)+z*rf(4))+zw*(-rf(6)+z*rf(8)))+zv*((-rf(10)+z*rf(12))+zw*(-rf(14)+z*rf(16))))
-      lhs(l)=merge(pcs,psn,lc(l)>pio2_hi/2);lhc(l)=merge(psn,pcs,lc(l)>pio2_hi/2)
+      lse(l)=merge(pcs,psn,lc(l)>pio2_hi/2);lce(l)=merge(psn,pcs,lc(l)>pio2_hi/2)
       lh0(l)=0;lc0(l)=0
+   enddo
+   do l=mb+1,md
+      ! sinh, cosh of w/2 = sqrt(-X)/2 (shch's Taylor series; |w/2| < 1/2)
+      y=lc(l);z=y*y;zw=z*z;zv=zw*zw
+      lsh(l)=y*(1+z*(((rf(3)+z*rf(5))+zw*(rf(7)+z*rf(9)))+zv*(rf(11)+z*rf(13))))
+      lch(l)=1+z*(((rf(2)+z*rf(4))+zw*(rf(6)+z*rf(8)))+zv*((rf(10)+z*rf(12))+zw*rf(14)))
+   enddo
+   do l=mb+1,md
+      lhs(l)=merge(lsh(l),lse(l),lhx(l)>0);lhc(l)=merge(lch(l),lce(l),lhx(l)>0)
    enddo
    ! 8. Velocities (radial and transverse, k > 0): y at the root and both
    !    forms of the radial term, then the selections and the vectors.
    do l=1,m
-      p=sign(1.0_dp,laa(l));sh=lhs(l);ch=lhc(l)
-      c=(ch-sh)*(ch+sh);s=(2*sh*ch)**2
-      c=merge(-c,c,lk2(l)>0)
+      ! both conics' radial-form inputs (velocities' k > 0 and k = -1 branches, their order)
+      sh=lhs(l);ch=lhc(l)
+      c=(ch-sh)*(ch+sh);lse(l)=(2*sh*ch)**2
+      lce(l)=merge(-c,c,lk2(l)>0)
       shv=sh*sh;chv=ch*ch
       ab2=2*lbb(l)
       lyv(l)=merge(ly0(l),lye(l),lbb(l)>=0)+ab2*merge(merge(chv,shv,lk2(l)>0),-merge(shv,chv,lk2(l)>0),lbb(l)>=0)
+      lsh(l)=1+2*sh*sh;lch(l)=-(2*sh*ch)**2
+      lyy(l)=ly0(l)-2*lbb(l)*sh*sh
+   enddo
+   do l=1,m
+      lbp(l)=merge(1._dp,0._dp,lhx(l)>0.and.lbb(l)>0.and.lyy(l)<ly0(l)/4)  ! hyperbolic branch-point step
+      lce(l)=merge(lsh(l),lce(l),lhx(l)>0);lse(l)=merge(lch(l),lse(l),lhx(l)>0);lyv(l)=merge(lyy(l),lyv(l),lhx(l)>0)
+   enddo
+   ! velocities' branch-point step (short-way hyperbolas with y < y0/4):
+   ! y from T = sqrt(y)*(y*F+a) = t, its half-angle functions, Lagrange f,g.
+   do l=1,m
+      lfg(l)=lnf(l)
+      if(lbp(l)==0)cycle
+      sh=lhs(l);ch=lhc(l);wq=merge(lx(l),sqrt(abs(lx(l))),lw(l)>0)
+      call fhyp_d(wq,2*sh*ch,lce(l),fh,f1h);fh=lyv(l)*fh
+      if(fh<laa(l))then
+         y=(ltn(l)/(fh+laa(l)))**2
+         sh=sqrt((ly0(l)-y)/(2*lbb(l)));ch=sqrt(1+sh*sh)
+         lce(l)=1+2*sh*sh;lse(l)=-(2*sh*ch)**2;lyv(l)=y;lfg(l)=1
+      else
+         lse(l)=f1h                                      ! as in velocities
+      endif
+   enddo
+   do l=1,m
+      p=sign(1.0_dp,laa(l));c=lce(l);s=lse(l)
       lda(l)=p*lcs(l)-c
       ldb(l)=(s-lss(l)*lss(l))/(p*lcs(l)+c)
       lsg(l)=merge(1._dp,0._dp,p*lcs(l)*c>0.and.abs(p*lcs(l)+c)>0.5_dp)
@@ -1071,12 +1223,22 @@ contains
       lv2(2,l)=vr2*e2(2)+vt2*(h(3)*e2(1)-h(1)*e2(3))
       lv2(3,l)=vr2*e2(3)+vt2*(h(1)*e2(2)-h(2)*e2(1))
    enddo
+   do l=1,m
+      if(lfg(l)==0.or..not.(lcs(l)>.3_dp))cycle
+      j=ix(l)
+      call fg_velocities(zr1(:,j),zr2(:,j),lyv(l),lsc(l),nint(dj(j)),lv1(:,l),lv2(:,l))
+   enddo
    ! 9. Results to the chunk (scalar). A non-finite ratio or velocity, or a
    !    rotation that cancelled (rotate recomputes there; never seen), goes
    !    to solve_chunk.
    do l=1,m
       j=zj(ix(l))
-      if(.not.(abs(ldd(l))<huge(x).and.lx(l)>0.and.abs(lhs(l))>=abs(lh0(l))/4.and.abs(lhc(l))>=abs(lc0(l))/4))cycle
+      if(lhx(l)>0.and.lw(l)==0)then
+         ! hyperbolic X: X < 0 at the root, w/2 inside shch's series range
+         if(.not.(abs(ldd(l))<huge(x).and.lx(l)<0.and.lc(l)<.5_dp))cycle
+      elseif(.not.(abs(ldd(l))<huge(x).and.lx(l)>0.and.abs(lhs(l))>=abs(lh0(l))/4.and.abs(lhc(l))>=abs(lc0(l))/4))then
+         cycle
+      endif
       if(.not.(all(ieee_is_finite(lv1(:,l))).and.all(ieee_is_finite(lv2(:,l)))))cycle
       ok(j)=.true.
       v1(:,j)=lv1(:,l);v2(:,j)=lv2(:,l)
