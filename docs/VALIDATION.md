@@ -1127,3 +1127,50 @@ Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns:
 - **Quad velocity reference:** zero_rev p50/p90/p99 1.7/9.3/843 eps (`solve_chunk`: 1.7/9.1/841). Mean 117.8 eps (124.6). Differences go both ways (1,628 cases worse by over 2×, 1,521 better).
 - **Linux x86-64** (Docker gcc:14, emulated; outputs scored against the same quad reference): `lean_chunk` and `solve_chunk` agree in every percentile and in the mean (zero_rev mean 111.33/111.34 eps).
 - **CTest:** EXCALI 4/4 with and without OpenMP; OpenMP output bit-identical to serial. Comparison native suite: 9/9.
+
+## Vectorized batch path for hyperbolas and the near-parabolic window (2026-11-30)
+
+**Change.** `lean_chunk` now also takes:
+- **Hyperbolas with t/tp >= 0.1:**
+  - the `tabh` starter, with the short-way branch point `wb`, in the scalar starter loop;
+  - the X series (X = -w**2) or `w` rectangles, as in `fast_coordinate`;
+  - acceptance by `shch`'s series (X) or `rotate`'s hyperbolic series (`w`);
+  - velocities by the k = -1 radial form, with the short-way branch-point step (`fhyp_d`, per case) and Lagrange f,g (`fg_velocities`, per case) where `velocities` uses them.
+- **The near-parabolic window:** `near_parabola_x`'s series in the starter loop; the X lists; Lagrange f,g velocities (the `fine` flag).
+
+**Still in `solve_chunk`:** multiple revolutions, hyperbolas with t/tp < 0.1 (large-w closed form, xi), the parabola itself, a near-window series that is already the root (`fin`), and collinear points. The `w` node loop computes both ways' forms (each with its own division) and selects by the sign of b.
+
+**Timing** (M1, OpenMP off, shuffled, best of 9 × 3; ns per case, batch):
+
+| Set | solve_chunk only | before (main) | after |
+|---|---|---|---|
+| zero_rev (37% hyperbolas) | 140.9 | 125.4 | 113.7 |
+| sweep_zero | 136.2 | 118.6 | 108.0 |
+| harness_mixed (1/3 hyperbolas) | 110.0 | 115.7 | 103.7 |
+| dev | 136 | 129 | 118 |
+| adversarial | 187.2 | 197.2 | 192.4 |
+| multirev | 178.8 | 179.2 | 179.4 |
+| zero_rev cases v1 solves (ellipses) | 125 | 69.5 | 73.6 |
+
+- **Ellipse-only batches** are 4 ns slower: the hyperbola widths, selections and flags run for every case.
+- **Gating those loops** on a per-block count of hyperbolas recovered nothing on ellipses and cost 3–5 ns on the mixed sets (two versions tried).
+- **Single solves:** unchanged.
+
+**Accuracy.**
+- **Statuses and half flags:** identical to `excali_one` on every set (11 sets).
+- **Quad velocity reference,** extended to hyperbolas (root of T(w) = t in real128, y = y0 - 2b sinh(w/2)**2) and the parabola:
+  - zero_rev, all conics: p50 1.5/1.5, p90 6.5/6.6, mean 80.9/76.6 eps (solve_chunk/lean).
+  - Hyperbolas alone: p50 1.12/1.12, mean 1.4/1.4; 83 cases worse by over 2×, 75 better.
+- **Linux x86-64** (Docker, emulated, scored against the same reference): equal percentiles and means.
+- **OpenMP:** output bit-identical to serial. CTest 4/4 with and without OpenMP.
+
+**Tried and not kept:**
+
+| Change | Result |
+|---|---|
+| Hyperbolas and near window through per-case calls of the included stages (zero_rev_start, fast_coordinate, fast_accept, velocities) | Slower than solve_chunk's staged loops (zero_rev 125 → 131) |
+| solve_chunk taking lean_chunk's frames for its fallbacks (skips geometry) | −1 to −2 ns, not worth an optional-frames path |
+| Hyperbolic X series only (w to solve_chunk) | w cases pay for `table_w` twice: zero_rev 125 → 142 |
+| Per-block gating of the hyperbola loops | No gain on ellipses, +3–5 ns on mixed sets |
+
+**Observation (general path, not changed).** In `velocities`, when the branch-point test passes (b > 0, y < y0/4) but y*F >= a, `s` keeps `fhyp_d`'s derivative and then enters the radial form. Across zero_rev, adversarial, sweep_zero, dev and kinds, all 15,229 branch-point entries took the other branch, so the path has not been reached. `lean_chunk` copies it unchanged.
