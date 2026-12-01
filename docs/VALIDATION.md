@@ -1228,3 +1228,27 @@ Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns:
 - **Velocities:** unchanged except the parabola and series-root cases, which now come from `vector_block`. Against the quad reference, harness_mixed's parabolic class has p50 1.27/1.29 eps and mean 1.4/1.4.
 - **Linux x86-64** (Docker): statuses and half flags identical.
 - **OpenMP:** output bit-identical to serial. CTest 4/4 with and without OpenMP.
+
+## Shorter source (2026-12-01)
+
+The source is about 95 lines shorter (`excali_solver.f90` 1,903 → 1,832, `excali_stages.inc` 355 → 333). Output is bit-identical on the 15 reference sets, and timing is within noise of the previous `main` (zero_rev 117.3 vs 117.2 ns; zero_rev cases v1 solves 75.2–76.4 vs 75.2–76.1).
+
+**Code.**
+- **`taylor_sc`:** one helper for the sin/cos or sinh/cosh Taylor series in q = ±x² (used by `rotate`, `shch` and the vector block), replacing five copies.
+- **Moments:** the vector block's two moment blocks are one loop over its five lists, in `rect_ratio`'s summation order.
+- **Locals:** unused ones removed.
+
+**Limits.**
+- **Inlining:** the vector block is past gfortran's inlining budget, so a helper it does not inline breaks vectorization. A `sincos_half` polynomial helper did this (two loops lost) and was expanded back.
+- **Code generation is sensitive:** the Taylor helper alone cost 6 ns on zero_rev (123 vs 117), and the moments merge then brought it back. Each edit was timed against `main`.
+
+**Comments.** They were shortened to what and why; their measurement notes are kept here:
+- **velocities:** given the exact root, the radial form is the more accurate (2–3 eps). Near coincident endpoints (theta → 0, r1 ~ r2), p*cs-c and s-ss² cancel, and the radial form lost up to 1e3 eps on the reference dataset (f,g: 2). f,g divides by g ~ cos(theta/2), so its error grows like 1/cs: 14 eps at cs 0.3–0.4 and 40 at 0.1–0.2. It crosses the radial form's error between cs 0.2 and 0.4, hence cs > 0.3.
+- **Branch-point step:** without it, 38 eps (p99) at 1-w/wb ~ 1e-2. Thresholds y0/2 and y0/4 give identical results (3.5 eps); y0/8 switches too late (twice the error at 1-w/wb ~ 0.05).
+- **fg_velocities:** in plain double, within 5 ulp of the double-double evaluation (20 at radius ratios near 150). Errors against reference velocities are the same at p99, p99.9 and max, at 30 ns less per case.
+- **The near-parabolic series window:** its second-order starter is within 0.3% of R at u = 0.99 and 2.9% at 0.1 (past the budget beyond about 0.2). Windows from 0.001 to 0.1 give identical results.
+- **mrev_fold:** the table's v* error is 6e-5 of R = min(v*, pi-v*). The fold series is within 0.6% of |v-v*| for |s| < 3e-2.
+- **fast_coordinate:** error about (L/2R)**16 <= 8**-16 at L = R/4; el <= 1 keeps the node tables in range. For m > 0, R/8, because the other branch's root can be as close as 2R and t_min's rounding noise is largest there.
+- **mrev_table:** v is within 2.1% of min(|v-v*|, pole distance); near the fold, v* is within 6e-5 of min(v*, pi-v*). Slices in mu = 1/m by 4-point Lagrange.
+- **OpenMP cutoff:** a parallel region costs 1–2.5 µs per call on Linux (parallel pays from about 40 cases) but 8–50 µs on macOS, where threads are woken per region (from about 300–550 cases). A static schedule measured up to 1.5× slower at large n with 6–8 threads.
+- **excali_one vs a block of one:** the straight-line path is about 20% faster for one case.
