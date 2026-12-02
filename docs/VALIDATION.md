@@ -1291,3 +1291,37 @@ The source is about 95 lines shorter (`excali_solver.f90` 1,903 → 1,832, `exca
 | First-order jets in mrev_edge's final rectangle | Bit-identical, no measurable gain (path too rare), +40 lines |
 | One-sqrt geometry, b = 2*d*p*cs | +2.4 ns zero_rev, slightly worse multi-rev accuracy |
 | velocities restructured (dc on the radial branch only) | +3 ns multirev |
+
+## Speed flags for the solver libraries (2026-12-02)
+
+`excali` and `excali_c` now build with `-fno-trapping-math -finline-limit=2000` added after `-fno-fast-math`. The preserved v1 and v0 kernels keep their flags. The comparison repository builds every solver with its own identical flags, so its numbers are unaffected.
+
+Both flags keep IEEE results and the NaN checks:
+- `-fno-trapping-math` only lets the compiler speculate and if-convert around divisions and square roots. Floating-point exception flags may be raised speculatively, so don't run EXCALI with halting on floating-point exceptions enabled.
+- `-finline-limit=2000` inlines the stage helpers (`rect_ratio`, `table_ve`, `sincos_half`, `rotate`) into the scalar path.
+
+**Timing** (Apple M1 Pro, gfortran 16, harness `tdrv`, ns per case, best of 5 interleaved rounds, single / batch):
+
+| Set | before | after |
+|---|---|---|
+| zero_rev cases v1 solves | 145.6 / 76.2 | 145.3 / 74.3 |
+| zero_rev | 219.1 / 118.3 | 214.8 / 110.0 |
+| harness_mixed | 127.7 / 104.0 | 124.3 / 97.7 |
+| multirev | 199.9 / 177.0 | 192.8 / 177.1 |
+| adversarial | 204.2 / 183.0 | 194.9 / 172.5 |
+
+**Accuracy and statuses** against the quad-precision references, single and batch outputs on all 15 reference sets:
+- No status changes.
+- Maximum and 99th-percentile errors are unchanged on every set with quad references.
+- Bits differ only on the multiple-revolution stress sets (fold, mstress2, mcliff_l, mband, map1), from changed FMA contraction after inlining.
+
+**Tried and not kept:**
+
+| Flags | Result |
+|---|---|
+| `-fno-trapping-math` alone | Batch 3–6% faster, but single solves 1–2% slower and multi-rev batch 3% slower |
+| `-finline-limit=2000` alone | Single 2–4% faster, batch 1–4% faster; the pair is better on zero-revolution batches |
+| `-funroll-loops` | No change |
+| `-mcpu=native` | No change on the M1; also not portable |
+
+`-ffast-math` and its parts (`-ffinite-math-only`, `-freciprocal-math`, `-fassociative-math`) are excluded, because they break the solver's NaN checks and change results.
