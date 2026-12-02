@@ -214,7 +214,8 @@
             ! E=exp(w), c=y0+b, y=c-b*E/2, a quadratic in E (rationalized on the
             ! short way): w=log(E), or on the short way with y=(t*E/(sqrt2*c))**2
             ! < y0/2 (xi < log 2) xi=wb-w (k=-2) from y, exactly and without
-            ! cancellation (cosh(w)=(c-y)/b). Within 1.1% of the bound for every tau.
+            ! cancellation (cosh(w)=(c-y)/b). Within 1.1% of the bound for every tau,
+            ! so the easy rectangle (4 points at R/64) is final, as for tabh.
             sw=g%y0+g%b;dc=sqrt((sw*sw*g%b)**2+8*g%t*g%t*sw**3)
             if(g%b>=0)then
                dc=4*sw**3/(sw*sw*g%b+dc)
@@ -231,6 +232,7 @@
                   x=min(x,.99_dp*wb)
                endif
             endif
+            easy=.true.                                ! within 1.1% of R: inside the R/64 rectangle
             return
          endif
          dc=sqrt(g%q*g%q*(g%s1+g%s2)**2+4*g%p*g%p*g%ss*g%ss);sl=(g%rn1+g%rn2+dc)/2   ! chord, semiperimeter

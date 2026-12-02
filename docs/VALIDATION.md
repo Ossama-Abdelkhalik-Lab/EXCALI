@@ -1325,3 +1325,21 @@ Both flags keep IEEE results and the NaN checks:
 | `-mcpu=native` | No change on the M1; also not portable |
 
 `-ffast-math` and its parts (`-ffinite-math-only`, `-freciprocal-math`, `-fassociative-math`) are excluded, because they break the solver's NaN checks and change results.
+
+## Fast hyperbolas take the easy rectangle (2026-12-02)
+
+For hyperbolas with t/tp < 0.1, the large-w closed-form starter is within 1.1% of the singularity bound R, which is inside the easy rectangle's half-width R/64. They now take the easy rectangle, as tabh hyperbolas already did: 4 Gauss-Lobatto points at R/64 instead of 8 Gauss-Legendre at R/8. This affects `excali_one` and `staged_block`, which handles these cases in the batch. It's a one-line change.
+
+The case came from a MATLAB run on the hard dataset: one third hyperbolic, e up to 10, anomaly sweeps up to 8. There, 42% of the hyperbolas have t/tp < 0.1, and EXCALI was 1.12–1.34× ivLam's time on them.
+
+**Timing** (M1 Pro, ns per case, best of 3 interleaved, single / batch):
+
+| Set | before | after |
+|---|---|---|
+| 40,000 dataset hyperbolas, t/tp in [1.5e-3, 0.1] | 190.1 / 158.3 | 161.1 / 128.5 |
+| 40,000 dataset hyperbolas, t/tp >= 0.1 (unaffected) | 177.2 / 129.0 | 179.2 / 129.8 |
+
+**Accuracy:**
+- **The dataset hyperbolas above,** against their exact velocities: no status changes. Relative error is p50 4.2e-16, p99 2.0e-15 (1.9e-15 before), max 3.4e-13 (unchanged).
+- **Differential stress test:** 1,000,000 random rotated 3-D fast hyperbolas, with t/tp log-uniform in [1e-9, 0.1], r2/r1 in [1e-3, 1e3], and transfer angles uniform or within 1e-8 to 1e-2 rad of 0, pi and 2 pi, in both directions. Statuses are identical, and no status 2 is raised. The largest difference from the 8-node solution is 3.2e-15; p99.99 is 1.2e-15.
+- **The 15 reference sets,** single and batch: no status changes. Max and p99 errors are unchanged against the quad references. Bits differ only on the fast hyperbolas within them.
