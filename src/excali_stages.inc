@@ -61,18 +61,23 @@
       ! coordinate k (1: v, 2: pi-v past 3pi/4), fast unless t = t_min (x = v*);
       ! 5: infeasible; -4: off the tables (mrev_edge). [lo,hi]: the branch's
       ! bracket in coordinate k (lo = 0, hi = pi on entry); hs, hc at x.
-      pure subroutine mrev_start(g,m,br,k,x,lo,hi,hs,hc,stat,fast)
+      pure subroutine mrev_start(g,m,br,k,x,lo,hi,hs,hc,stat,fast,easy)
          type(frame),intent(in)::g
          integer,intent(in)::m,br
          integer,intent(inout)::k
          real(dp),intent(inout)::x,lo,hi,hs,hc
          integer,intent(out)::stat
-         logical,intent(out)::fast
-         real(dp)::chord,semi,vs,e
+         logical,intent(out)::fast,easy
+         real(dp)::chord,semi,vs,e,tau
          chord=sqrt((g%rn1-g%rn2)**2+4*g%rn1*g%rn2*g%ss**2);semi=(g%rn1+g%rn2+chord)/2
-         stat=5
+         stat=5;tau=g%a/(sqrt2*semi)/(1+sqrt(chord/semi))
          if(g%t>=m*pi*semi*sqrt(semi)/sqrt2*(1-1e-12_dp)) &
-            call mrev_table(g%a/(sqrt2*semi)/(1+sqrt(chord/semi)),semi,g%t,m,br,x,k,vs,stat)
+            call mrev_table(tau,semi,g%t,m,br,x,k,vs,stat)
+         ! The table's root is within 0.6% of the bracket R for |tau| < 0.75
+         ! off the fold: the easy rectangle (R/64) is final there. Within 0.1 of
+         ! v* the root is ill-conditioned and the wider rectangle stays.
+         easy=stat==1.and.abs(tau)<.75_dp
+         if(easy)easy=abs(merge(x,pi-x,k==1)-vs)>.1_dp
          if(stat==2)then
             call mrev_fold(g,m,br,vs,x,stat);k=1
          endif
@@ -214,7 +219,8 @@
             ! E=exp(w), c=y0+b, y=c-b*E/2, a quadratic in E (rationalized on the
             ! short way): w=log(E), or on the short way with y=(t*E/(sqrt2*c))**2
             ! < y0/2 (xi < log 2) xi=wb-w (k=-2) from y, exactly and without
-            ! cancellation (cosh(w)=(c-y)/b). Within 1.1% of the bound for every tau.
+            ! cancellation (cosh(w)=(c-y)/b). Within 1.3% of the bound for every tau
+            ! (largest at t/tp -> 0.1), inside the easy rectangle's R/64 = 1.56%.
             sw=g%y0+g%b;dc=sqrt((sw*sw*g%b)**2+8*g%t*g%t*sw**3)
             if(g%b>=0)then
                dc=4*sw**3/(sw*sw*g%b+dc)
@@ -231,6 +237,7 @@
                   x=min(x,.99_dp*wb)
                endif
             endif
+            easy=.true.
             return
          endif
          dc=sqrt(g%q*g%q*(g%s1+g%s2)**2+4*g%p*g%p*g%ss*g%ss);sl=(g%rn1+g%rn2+dc)/2   ! chord, semiperimeter
@@ -262,14 +269,14 @@
          if(x>.75_dp*pi)then
             x=pi-x;k=2
          endif
-         easy=tau>=-.6_dp
+         easy=tau>=-.75_dp
       end subroutine
 
       ! The rectangle's coordinate, half-width el and centre half-angle
       ! functions. Every singularity of 1/(T-t) is at least R from the root:
       ! min(v,pi-v) (ellipses), min(w,pi) or min(2w,wb-w,pi) (w),
       ! min(xi,2w,pi) (xi), |X| near the parabola, the bracket for m>0.
-      ! el = R/4 (R/8 for m>0, R/64 easy), floored to a power of two.
+      ! el = R/4 (R/8 for m>0), or R/64 when the starter is easy, floored to a power of two.
       pure subroutine fast_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc,easy)
          integer,intent(in)::k,m
          real(dp),intent(in)::x,y0,b,wb,lo,hi
@@ -278,7 +285,7 @@
          real(dp),intent(out)::c,el,rb,hs,hc
          hs=0;hc=1;kind1=k;c=x
          if(m>0)then
-            el=min(c-lo,hi-c);rb=el;el=el/8
+            el=min(c-lo,hi-c);rb=el;el=el/merge(64,8,easy)
             call sincos_half(c,hs,hc)
             return
          elseif(abs(k)==1.and.x<xser)then

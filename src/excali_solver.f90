@@ -134,7 +134,7 @@ contains
    if(status/=-4)return
    fast=.false.;near=.false.;fin=.false.;easy=.false.;rb=0;kr=0;lb=0;ub=pi;hs=0;hc=1;dd=0;de=0;wb=0
    if(m>0)then
-      call mrev_start(g,m,br,k,x,lb,ub,hs,hc,status,fast)
+      call mrev_start(g,m,br,k,x,lb,ub,hs,hc,status,fast,easy)
       if(status==5)return
    else
       call zero_rev_start(g,k,x,wb,fin,near,easy)
@@ -582,7 +582,7 @@ contains
       call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j))
       if(statc(j)/=-4)cycle
       lbc(j)=0;ubc(j)=pi;finc(j)=.false.
-      if(nrev(j)>0)call mrev_start(gc(j),nrev(j),branch(j),kc(j),xc(j),lbc(j),ubc(j),hsc(j),hcc(j),statc(j),fast(j))
+      if(nrev(j)>0)call mrev_start(gc(j),nrev(j),branch(j),kc(j),xc(j),lbc(j),ubc(j),hsc(j),hcc(j),statc(j),fast(j),easyc(j))
    enddo
    ! Stage 2: the zero-revolution region selector (its own loop: inside the
    ! geometry loop it costs 5-10 ns per solve in code generation), then the
@@ -818,7 +818,7 @@ contains
       rr=wtau1(j)*tabe(i,l:l+3,k)+wtau2(j)*tabe(i+1,l:l+3,k)+wtau3(j)*tabe(i+2,l:l+3,k)+wtau4(j)*tabe(i+3,l:l+3,k)
       tabval(j)=(ws1_(j)*rr(1)+ws2_(j)*rr(2))+(ws3_(j)*rr(3)+ws4_(j)*rr(4))
       tabcase(j)=1
-      if(tau(j)>=-.6_dp)easyr(j)=1
+      if(tau(j)>=-.75_dp)easyr(j)=1
    enddo
    do j=1,nz
       vpole(j)=pi-sside(j)*scside(j)*tabval(j)
