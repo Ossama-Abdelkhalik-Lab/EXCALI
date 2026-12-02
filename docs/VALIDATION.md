@@ -1328,7 +1328,7 @@ Both flags keep IEEE results and the NaN checks:
 
 ## Fast hyperbolas take the easy rectangle (2026-12-02)
 
-For hyperbolas with t/tp < 0.1, the large-w closed-form starter is within 1.1% of the singularity bound R, which is inside the easy rectangle's half-width R/64. They now take the easy rectangle, as tabh hyperbolas already did: 4 Gauss-Lobatto points at R/64 instead of 8 Gauss-Legendre at R/8. This affects `excali_one` and `staged_block`, which handles these cases in the batch. It's a one-line change.
+For hyperbolas with t/tp < 0.1, the large-w closed-form starter is within 1.3% of the singularity bound R, which is inside the easy rectangle's half-width R/64 = 1.56%. Over 2,000,000 random cases with t/tp in [0.05, 0.1] (geometry as in the stress test below) the largest offset was 1.29% of R, at t/tp -> 0.1; the earlier "1.1%" understated it. They now take the easy rectangle, as tabh hyperbolas already did: 4 Gauss-Lobatto points at R/64 instead of 8 Gauss-Legendre at R/8. This affects `excali_one` and `staged_block`, which handles these cases in the batch. It's a one-line change.
 
 The case came from a MATLAB run on the hard dataset: one third hyperbolic, e up to 10, anomaly sweeps up to 8. There, 42% of the hyperbolas have t/tp < 0.1, and EXCALI was 1.12–1.34× ivLam's time on them.
 
@@ -1343,3 +1343,39 @@ The case came from a MATLAB run on the hard dataset: one third hyperbolic, e up 
 - **The dataset hyperbolas above,** against their exact velocities: no status changes. Relative error is p50 4.2e-16, p99 2.0e-15 (1.9e-15 before), max 3.4e-13 (unchanged).
 - **Differential stress test:** 1,000,000 random rotated 3-D fast hyperbolas, with t/tp log-uniform in [1e-9, 0.1], r2/r1 in [1e-3, 1e3], and transfer angles uniform or within 1e-8 to 1e-2 rad of 0, pi and 2 pi, in both directions. Statuses are identical, and no status 2 is raised. The largest difference from the 8-node solution is 3.2e-15; p99.99 is 1.2e-15.
 - **The 15 reference sets,** single and batch: no status changes. Max and p99 errors are unchanged against the quad references. Bits differ only on the fast hyperbolas within them.
+
+### Follow-up: long-way ellipses to tau = -0.75, and multiple revolutions (2026-12-02)
+
+An instrumented copy of `excali_one` recorded, for each case, the starter's offset from the final root as a fraction of the singularity bound R (|dd|/R). It ran over the 15 reference sets, the stress sets and the fast-hyperbola sets above, about 2.3M cases. Two more regions turned out to be well inside the easy rectangle's R/64 = 1.56%.
+
+**Elliptic table (tabe).** Largest offsets of R by tau band:
+
+| tau band | largest offset |
+|---|---|
+| [-0.65, -0.6) | 0.10% |
+| [-0.7, -0.65) | 0.17% |
+| [-0.75, -0.7) | 0.56% |
+| [-0.8, -0.75) | 1.34% (too close) |
+
+The easy threshold moves from tau >= -0.6 to tau >= -0.75, in both `zero_rev_start` and `vector_block`.
+
+**Multiple revolutions** (table starter, `mrev_start` stat 1). Over 1.08M cases off the fold, the largest offset is 0.58% for |tau| < 0.75, against 2.1% at |tau| in [0.85, 0.9) (all long way, mostly m <= 3).
+- Within 0.01 of v* (the fold series), offsets reach 8.8%.
+- A first version without a fold guard changed 120 fold-set statuses (0 <-> 2) and worsened the fold set's maximum error from 4.4e-8 to 7.6e-8. The root is ill-conditioned there and the narrower rectangle amplifies rounding.
+- So the easy rectangle is used only for |tau| < 0.75 and |v - v*| > 0.1.
+
+**Accuracy** (15 reference sets, single and batch):
+- No status changes.
+- Max errors are unchanged against the quad references.
+- p99 is unchanged except mstress2, at 7.3 -> 7.6 eps.
+- The multi-revolution stress maps (map1, mcliff_l, mband, fold, mstress2) were compared differentially against the previous code: no status changes, largest relative difference 5.5e-14 (mband, mstress2), and mcliff_l and fold are identical.
+
+**Timing** (M1 Pro, ns per case, best of 3 interleaved, single / batch):
+
+| Set | before | after |
+|---|---|---|
+| mstress2 | 157.1 / 126.7 | 148.3 / 116.4 |
+| multirev | 193.3 / 177.3 | 188.5 / 169.9 |
+| zero_rev | 214.7 / 110.0 | 214.7 / 108.2 |
+| harness_mixed | 124.0 / 97.0 | 125.0 / 95.7 |
+| adversarial | 193.9 / 170.2 | 193.9 / 170.0 |
