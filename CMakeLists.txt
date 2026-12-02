@@ -8,6 +8,13 @@ option(EXCALI_OPENMP "Enable OpenMP over independent original batch cases" ON)
 # -ffast-math controls (e.g. -fno-trapping-math); pass such flags here.
 set(EXCALI_EXTRA_FLAGS "" CACHE STRING "Fortran flags appended after every library's own")
 separate_arguments(EXCALI_EXTRA_FLAGS_LIST NATIVE_COMMAND "${EXCALI_EXTRA_FLAGS}")
+# The extended solver's own speed flags (libraries excali and excali_c only;
+# the preserved originals keep their flags). Both keep IEEE results and the
+# solver's NaN checks: -fno-trapping-math lets branches around divisions and
+# square roots be if-converted (floating-point exception flags may be raised
+# speculatively), -finline-limit=2000 inlines the stage helpers. Measured in
+# docs/VALIDATION.md (2026-12-02). EXCALI_EXTRA_FLAGS comes after and can undo them.
+set(EXCALI_SPEED_FLAGS -fno-trapping-math -finline-limit=2000)
 if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     message(FATAL_ERROR "The original-kernel comparison currently requires GNU Fortran")
 endif()
@@ -15,7 +22,7 @@ add_library(excali src/excali_solver.f90)
 set_target_properties(excali PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/modules")
 target_include_directories(excali PUBLIC "${CMAKE_BINARY_DIR}/modules")
-target_compile_options(excali PRIVATE -O3 -ffree-line-length-none -fno-fast-math ${EXCALI_EXTRA_FLAGS_LIST})
+target_compile_options(excali PRIVATE -O3 -ffree-line-length-none -fno-fast-math ${EXCALI_SPEED_FLAGS} ${EXCALI_EXTRA_FLAGS_LIST})
 # Namespaced generated copies of the one imported source (original/excali_v1.F90):
 # serial and vectorized (-DEXCALI_VECTOR) builds; the imported file stays unchanged.
 foreach(pair ser vect)
@@ -72,6 +79,7 @@ set_target_properties(excali_c PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_BINA
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/c_modules")
 target_include_directories(excali_c PUBLIC "${CMAKE_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/c_modules")
 target_compile_options(excali_c PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:-O3 -ffree-line-length-none -fno-fast-math>)
+target_compile_options(excali_c PRIVATE "$<$<COMPILE_LANGUAGE:Fortran>:${EXCALI_SPEED_FLAGS}>")
 target_compile_options(excali_c PRIVATE "$<$<COMPILE_LANGUAGE:Fortran>:${EXCALI_EXTRA_FLAGS_LIST}>")
 if(EXCALI_OPENMP)
     target_compile_options(excali_c PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:${OpenMP_Fortran_FLAGS}>)
