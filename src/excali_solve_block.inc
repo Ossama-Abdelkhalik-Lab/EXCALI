@@ -7,15 +7,19 @@
 ! 1. Geometry, free of cancellation (k2, A, r1 x r2).
 ! 2. Lists: low side (v < pi/2, the parabola, every hyperbola: unknown
 !    C = cos v or cosh w), high side, multiple revolutions.
-! 3. Starter from the tables (excali_starters.inc), within max_correction of the root.
-! 4. One fixed correction: the ratio of successive Taylor coefficients of
-!    1/(T-t) at the starter, which is the rectangle ratio's limit for a small
-!    contour (equivalently one Householder step): third order on the low
-!    side, fourth on the high side. Error ~R*(correction/R)**4 or **5.
+! 3. Starter from the tables (excali_starters.inc), within max_offset of the root.
+! 4. The rectangle of half-width L = rect_width*(distance to the next
+!    singularity) about the starter, at zero height, encloses the root:
+!      root = c + Q[((x-c)f)']/Q[f'],  f = 1/(T-t),
+!    with the corrected two-point rule at its ends (T, T', T''),
+!      Q[g'] = g(1)-g(-1) - (g'(1)+g'(-1)) + (g''(1)-g''(-1))/3  (units of L),
+!    truncation below 1e-17 of that distance. T is never evaluated at the
+!    root, where f is infinite.
 ! 5. Velocities, each component in its form without cancellation.
 ! st: 0 solved; -9 left to rectangle_block (k < st_qk0**2 on the high side, near
 ! the fold sigma < st_qs0**2, infeasible, collinear, extreme units, invalid
-! input, or a correction above max_correction of the distance to the next singularity).
+! input, or a root farther than max_offset from the centre, which is 0.41 of
+! the rectangle's half-width, so an accepted root always lies inside it).
 !
 ! Vectorizing under trapping math: a merge selects only stored values, so
 ! candidates are computed in one loop and selected in the next.
@@ -52,12 +56,13 @@ real(dp),intent(in)::r1(3,n),r2(3,n),tof(n)
 real(dp),intent(out)::v1(3,n),v2(3,n)
 integer,intent(out)::st(n),hf(n)
 real(dp),dimension(nb)::ds,ir1,ir2,cx,cy,cz,cc,pp,qq,a2,b2,as,sg,dr,rr,isr,tn,bn,k2,sd,nn,e1x,e1y,e1z,e2x,e2y,e2z,wsel,c1,c2,dxx,dyy,dzz,fgw,q1v,q2v,wz1,wz2,rn1,rn2,mbn,mbr,mcm,mvs,p2v,p1,p2,ga1,ga2,ga3,gb1,gb2,gb3
-real(dp),dimension(nb)::u1,u,cv,sv2,x1a,x1b,x2a,x2b,k1,kk2
+real(dp),dimension(nb)::u1,u2,hw,u,cv,sv2,x1a,x1b,x2a,x2b,k1,kk2
 real(dp),dimension(nb)::b,a,t,x,y0,mc,sgn,rb,iy,co,s22,dd,cf,yc,tc,kc,mu,pm
 integer,dimension(nb)::il,im,ih,ia
 integer(int64)::ix,ie
 integer::nl,na,nm,nh,i,j,l,k,h,ii
-real(dp)::f4,q4,g4,t4,n1,n2,d,dx,dy,dz,ex,ey,ez,p,q,r,z,w,y,sh,ch,sn,cn,f,f1,f2,f3,y1,y2,g,g1,g2,g3,e,is,iq,t1,t2,t3,q1,q2,q3,e2,e3,cs,sig,span
+real(dp),dimension(nb,2)::ef,ed,es,ga,gb,gc
+real(dp)::n1,n2,d,dx,dy,dz,ex,ey,ez,p,q,r,z,w,y,sh,ch,sn,cn,f,f1,f2,f3,y1,y2,g,g1,g2,g3,e,is,iq,q1,q2,cs,sig,span,hl,i1,d1
 real(real32)::wk(4),wt(4),r4(4),m1,wa(nb,4),wb(nb,4)
 integer::ka(nb),kb(nb)
 ! 1. Geometry: r1 x r2 from r2 without its part along r1; A**2 = N+D and
@@ -138,40 +143,55 @@ do l=1,nl
  nh=nh+h;k=k+1-h
 enddo
 nl=k
+do l=1,nl                                                  ! half-width: rect_width times the singularity distance
+ a(l)=b(l)*rsqrt2;y=y0(l)+b(l)*x(l);rb(l)=min(2-x(l),y/abs(b(l)));hw(l)=rect_width*rb(l)
+enddo
+do k=1,2
 do l=1,nl
- w=x(l);a(l)=b(l)*rsqrt2
+ hl=(2*k-3)*hw(l);w=x(l)+hl;hl=hw(l)
  p=w/(st_ga-w);z=p*p;q=z*z;r=q*q
  f=(((st_f0(0)+p*st_f0(1))+z*(st_f0(2)+p*st_f0(3)))+q*((st_f0(4)+p*st_f0(5))+z*(st_f0(6)+p*st_f0(7)))) &
-   +r*((((st_f0(8)+p*st_f0(9))+z*(st_f0(10)+p*st_f0(11)))+q*((st_f0(12)+p*st_f0(13))+z*(st_f0(14)+p*st_f0(15))))+r*((st_f0(16)+p*st_f0(17))+z*(st_f0(18)+p*st_f0(19))+q*st_f0(20)))
+   +r*(((st_f0(8)+p*st_f0(9))+z*(st_f0(10)+p*st_f0(11)))+q*((st_f0(12)+p*st_f0(13))+z*(st_f0(14)+p*st_f0(15))))
  f=st_f00+p*f
  f1=(((st_f1(0)+p*st_f1(1))+z*(st_f1(2)+p*st_f1(3)))+q*((st_f1(4)+p*st_f1(5))+z*(st_f1(6)+p*st_f1(7)))) &
    +r*(((st_f1(8)+p*st_f1(9))+z*(st_f1(10)+p*st_f1(11)))+q*((st_f1(12)+p*st_f1(13))+z*st_f1(14)))
  f2=(((st_f2(0)+p*st_f2(1))+z*(st_f2(2)+p*st_f2(3)))+q*((st_f2(4)+p*st_f2(5))+z*(st_f2(6)+p*st_f2(7))))+r*((st_f2(8)+p*st_f2(9))+z*(st_f2(10)+p*st_f2(11)))
- f3=(((st_f3(0)+p*st_f3(1))+z*(st_f3(2)+p*st_f3(3)))+q*((st_f3(4)+p*st_f3(5))+z*(st_f3(6)+p*st_f3(7))))+r*st_f3(8)
  y1=b(l);y=y0(l)+y1*w
- q=sqrt(y);iq=1/q
- q1=.5_dp*y1*iq;q2=-q1*q1*iq;q3=-3*q1*q2*iq
- g=y*f+a(l);g1=y1*f+y*f1;g2=2*y1*f1+y*f2;g3=3*y1*f2+y*f3
- e=q*g-t(l)
- t1=q1*g+q*g1;t2=q2*g+2*q1*g1+q*g2;t3=q3*g+3*(q2*g1+q1*g2)+q*g3
- z=-e*(t1*t1-.5_dp*e*t2)/(t1*(t1*t1-e*t2)+e*e*t3*(1._dp/6))
- dd(l)=z;rb(l)=y;w=w+z
- co(l)=1-w;s22(l)=w*(2-w)
- p=t(l)/(g+z*(g1+z*(.5_dp*g2+z*(1._dp/6)*g3)));iy(l)=p*p ! sqrt(y) = t/(y*F+a) at the root
- x(l)=y+y1*z
+ q=sqrt(y);iq=1/q;q1=.5_dp*y1*iq;q2=-q1*q1*iq
+ g=y*f+a(l);g1=y1*f+y*f1;g2=2*y1*f1+y*f2
+ ga(l,k)=g;gb(l,k)=hl*g1;gc(l,k)=hl*hl*g2
+ e=q*g-t(l);i1=1/e;d1=hl*(q1*g+q*g1)*i1                    ! f = 1/(T-t) and its scaled derivatives
+ ef(l,k)=i1;ed(l,k)=-d1*i1;es(l,k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*i1)*i1
+enddo
+enddo
+do l=1,nl
+ ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
+ q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
+ z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
+ ! y*F+a at the root from its values at both ends (quintic Hermite)
+ p=.5_dp*(ga(l,2)+ga(l,1));q=.5_dp*(ga(l,2)-ga(l,1));f1=.5_dp*(gb(l,2)-gb(l,1));g1=.5_dp*(gb(l,2)+gb(l,1))-q
+ f2=.5_dp*(gc(l,2)+gc(l,1));g2=.5_dp*(gc(l,2)-gc(l,1));e=z*z
+ f3=(f2-f1)*.125_dp;f2=.5_dp*f1-2*f3;g3=(g2-3*g1)*.125_dp;g2=.5_dp*g1-2*g3
+ g=((p-f2-f3)+e*(f2+e*f3))+z*((q-g2-g3)+e*(g2+e*g3))
+ p=t(l)/g;iy(l)=p*p                                        ! sqrt(y) = t/(y*F+a) at the root
+ z=z*hw(l);dd(l)=z;w=x(l)+z;co(l)=1-w;s22(l)=w*(2-w);x(l)=y0(l)+b(l)*w
 enddo
 do l=1,nl
  iy(l)=merge(iy(l),x(l),b(l)*(2*co(l)-1)>1)
 enddo
 do l=1,nl
  i=il(l)
- if(abs(dd(l))<=max_correction*min(1+co(l),rb(l)/abs(b(l))))st(i)=0
+ if(abs(dd(l))<=max_offset*rb(l))st(i)=0
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
  if(b(l)*(2*co(l)-1)>1.or.(b(l)>0.and.abs(co(l)-1)<.05_dp))fgw(i)=1
 enddo
 ! 3H. C > 1.6: F by a logarithm, its derivatives in G by the ODE
 do l=1,nh
- b(l)=x1b(l);t(l)=x2a(l);cs=x1a(l)
+ b(l)=x1b(l);t(l)=x2a(l);u2(l)=x1a(l);y=1-b(l)*u2(l);rb(l)=min(1+u2(l),y/abs(b(l)));hw(l)=rect_width*rb(l)
+enddo
+do k=1,2
+do l=1,nh
+ cs=u2(l)-(2*k-3)*hw(l)                                   ! G = 1-C increases
  r=(cs-1)*(cs+1);sh=sqrt(r);z=cs+sh;is=1/sh
  ! log(z), z > 1: exponent and mantissa in [sqrt(1/2),sqrt(2)), atanh series
  u1(l)=z;x1a(l)=cs;a(l)=sh;yc(l)=is
@@ -196,24 +216,32 @@ do l=1,nh
  z=is*is
  g=((cs-y1)*z-y*w*(z*is))*rsqrt2                             ! y*F+a without cancellation
  f=(sh*cs-w)*rsqrt2*(z*is)
- f1=-(sqrt2-3*cs*f)*z;f2=-(3*f-5*cs*f1)*z;f3=-(8*f1-7*cs*f2)*z
- q=sqrt(y);iq=1/q
- q1=.5_dp*y1*iq;q2=-q1*q1*iq;q3=-3*q1*q2*iq
- g1=y1*f+y*f1;g2=2*y1*f1+y*f2;g3=3*y1*f2+y*f3
- e=q*g-t(l)
- t1=q1*g+q*g1;t2=q2*g+2*q1*g1+q*g2;t3=q3*g+3*(q2*g1+q1*g2)+q*g3
- z=-e*(t1*t1-.5_dp*e*t2)/(t1*(t1*t1-e*t2)+e*e*t3*(1._dp/6))
- dd(l)=z;rb(l)=y
- co(l)=cs-z;s22(l)=-((cs-1)-z)*((cs+1)-z)
- p=t(l)/(g+z*(g1+z*(.5_dp*g2+z*(1._dp/6)*g3)));iy(l)=p*p
- x(l)=y+y1*z
+ f1=-(sqrt2-3*cs*f)*z;f2=-(3*f-5*cs*f1)*z
+ hl=hw(l);q=sqrt(y);iq=1/q;q1=.5_dp*y1*iq;q2=-q1*q1*iq
+ g1=y1*f+y*f1;g2=2*y1*f1+y*f2
+ ga(l,k)=g;gb(l,k)=hl*g1;gc(l,k)=hl*hl*g2
+ e=q*g-t(l);i1=1/e;d1=hl*(q1*g+q*g1)*i1                    ! f = 1/(T-t) and its scaled derivatives
+ ef(l,k)=i1;ed(l,k)=-d1*i1;es(l,k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*i1)*i1
+enddo
+enddo
+do l=1,nh
+ ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
+ q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
+ z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
+ ! y*F+a at the root from its values at both ends (quintic Hermite)
+ p=.5_dp*(ga(l,2)+ga(l,1));q=.5_dp*(ga(l,2)-ga(l,1));f1=.5_dp*(gb(l,2)-gb(l,1));g1=.5_dp*(gb(l,2)+gb(l,1))-q
+ f2=.5_dp*(gc(l,2)+gc(l,1));g2=.5_dp*(gc(l,2)-gc(l,1));e=z*z
+ f3=(f2-f1)*.125_dp;f2=.5_dp*f1-2*f3;g3=(g2-3*g1)*.125_dp;g2=.5_dp*g1-2*g3
+ g=((p-f2-f3)+e*(f2+e*f3))+z*((q-g2-g3)+e*(g2+e*g3))
+ p=t(l)/g;iy(l)=p*p
+ z=z*hw(l);dd(l)=z;cs=u2(l)-z;co(l)=cs;s22(l)=-(cs-1)*(cs+1);x(l)=1-b(l)*cs
 enddo
 do l=1,nh
  iy(l)=merge(iy(l),x(l),b(l)*(2*co(l)-1)>1)
 enddo
 do l=1,nh
  i=ih(l)
- if(abs(dd(l))<=max_correction*min(1+co(l),rb(l)/abs(b(l))))st(i)=0
+ if(abs(dd(l))<=max_offset*rb(l))st(i)=0
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
  if(b(l)*(2*co(l)-1)>1)fgw(i)=1
 enddo
@@ -317,31 +345,33 @@ do l=1,na
  sh=p+p*z*(((-rf(3)+z*rf(5))+q*(-rf(7)+z*rf(9)))+r*((-rf(11)+z*rf(13))-q*rf(15)))
  ch=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+r*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
  sn=2*sh*ch;cn=(ch-sh)*(ch+sh)
- y=y0(l)+2*b(l)*sh*sh
- q=sqrt(y);is=1/sn;iq=1/q
+ u1(l)=sn;u2(l)=cn;x1a(l)=y0(l)+2*b(l)*sh*sh;hw(l)=rect_width*rb(l)
+enddo
+do k=1,2
+do l=1,na
+ hl=(2*k-3)*hw(l);z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)    ! 1-cos, sin of it
+ sn=u1(l)+(u2(l)*r-u1(l)*p);d=u2(l)*p+u1(l)*r;cn=u2(l)-d;w=x(l)+hl;hl=hw(l)
+ y=x1a(l)+b(l)*d;q=sqrt(y);is=1/sn;iq=1/q
  f=(mc(l)+sgn(l)*(w-sn*cn))/(sqrt2*(sn*sn*sn))
- f1=(sgn(l)*sqrt2-3*cn*f)*is
- f2=(3*sn*f-4*cn*f1)*is
- f3=(3*cn*f+7*sn*f1-5*cn*f2)*is
- f4=(12*sn*f2+10*cn*f1-3*sn*f-6*cn*f3)*is
- y1=b(l)*sn;y2=b(l)*cn
- q1=.5_dp*y1*iq;q2=(.5_dp*y2-q1*q1)*iq;q3=(-.5_dp*y1-3*q1*q2)*iq;q4=(-.5_dp*y2-4*q1*q3-3*q2*q2)*iq
- g=y*f+sgn(l)*b(l)*rsqrt2;g1=y1*f+y*f1;g2=y2*f+2*y1*f1+y*f2;g3=-y1*f+3*(y2*f1+y1*f2)+y*f3;g4=-y2*f-4*y1*f1+6*y2*f2+4*y1*f3+y*f4
- e=q*g-t(l)
- ! Taylor coefficients of T, then the ratio of those of 1/(T-t)
- t1=q1*g+q*g1;t2=.5_dp*(q2*g+2*q1*g1+q*g2)*e;t3=(1._dp/6)*(q3*g+3*(q2*g1+q1*g2)+q*g3)*(e*e)
- t4=(1._dp/24)*(q4*g+4*(q3*g1+q1*g3)+6*q2*g2+q*g4)*(e*e*e)
- e2=t1*t1-t2;e3=t1*(e2-t2)+t3
- r=-e*e3/(t1*(e3+t3)-t2*e2-t4)
- dd(l)=r;z=r*r
- e2=sn+(cn*(r-r*z*(1._dp/6))-.5_dp*z*sn)
- e3=cn-(sn*(r-r*z*(1._dp/6))+.5_dp*z*cn)
- co(l)=sgn(l)*e3;s22(l)=e2*e2
- iy(l)=y+(y1*r+.5_dp*z*y2-y1*z*r*(1._dp/6))
+ f1=(sgn(l)*sqrt2-3*cn*f)*is;f2=(3*sn*f-4*cn*f1)*is
+ y1=b(l)*sn;y2=b(l)*cn;q1=.5_dp*y1*iq;q2=(.5_dp*y2-q1*q1)*iq
+ g=y*f+sgn(l)*b(l)*rsqrt2;g1=y1*f+y*f1;g2=y2*f+2*y1*f1+y*f2
+ e=q*g-t(l);i1=1/e;d1=hl*(q1*g+q*g1)*i1                    ! f = 1/(T-t) and its scaled derivatives
+ ef(l,k)=i1;ed(l,k)=-d1*i1;es(l,k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*i1)*i1
+enddo
+enddo
+do l=1,na
+ ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
+ q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
+ z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
+ r=z*hw(l);dd(l)=r;z=r*r
+ p=z*(.5_dp-z*(1._dp/24));q=r-r*z*(1._dp/6);sn=u1(l);cn=u2(l)
+ d=cn*p+sn*q;w=sn+(cn*q-sn*p)
+ co(l)=sgn(l)*(cn-d);s22(l)=w*w;iy(l)=x1a(l)+b(l)*d
 enddo
 do l=1,na
  i=ia(l)
- if(abs(dd(l))<=max_correction*rb(l))st(i)=0
+ if(abs(dd(l))<=max_offset*rb(l))st(i)=0
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
 enddo
 ! 5. Velocities: v1 = [(A/r1-sqrt2 C) r1/|r1| + r1xr2xr1/(A r1**2)]/sqrt(y), the radial

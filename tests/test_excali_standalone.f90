@@ -76,6 +76,10 @@ contains
          sm=(norm2(p1(:,ii))+norm2(p2(:,ii))+norm2(p2(:,ii)-p1(:,ii)))/2
          tm=pi*sqrt(sm**3/2)
          if(mod(ii,4)==0)nr(ii)=1+int(8*u(9))
+         if(mod(ii,16)==1)then                              ! tiny chords, short way
+            p2(:,ii)=p1(:,ii)*(1+1e-3_dp*10**(-6*u(9)))+1e-3_dp*10**(-6*u(9))*(u(4:6)-.5_dp);dir(ii)=1
+            tm=norm2(p2(:,ii)-p1(:,ii))*sqrt(norm2(p1(:,ii)))
+         endif
          tt(ii)=merge(tm*10**(5*u(10)-3.5_dp),tm*nr(ii)*(1.02_dp+3*u(10)),nr(ii)==0)
       enddo
       call excali_batch(n,p1,p2,tt,dir,a1,a2,st,hf,nr,br);worst=0;nok=0
@@ -83,7 +87,8 @@ contains
          call excali_one(p1(:,ii),p2(:,ii),tt(ii),dir(ii),x1,x2,st1,hf1,nr(ii),br(ii))
          if(st1/=st(ii).or.hf1/=hf(ii))error stop 'single and batch status'
          if(st1/=0)cycle
-         nok=nok+1;worst=max(worst,norm2(x1-a1(:,ii))/norm2(x1),norm2(x2-a2(:,ii))/norm2(x2))
+         nok=nok+1;sm=1;if(mod(ii,16)==1)sm=norm2(p2(:,ii)-p1(:,ii))/norm2(p1(:,ii))
+         worst=max(worst,sm*norm2(x1-a1(:,ii))/norm2(x1),sm*norm2(x2-a2(:,ii))/norm2(x2))
       enddo
       print '(a,i6,a,es9.1)','  single against batch:',nok,' solved, largest relative difference',worst
       if(nok<n*8/10.or.worst>2e-11_dp)error stop 'single and batch disagree'

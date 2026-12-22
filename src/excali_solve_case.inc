@@ -6,7 +6,8 @@ integer,intent(in)::dir,nr,br
 real(dp),intent(out)::v1(3),v2(3)
 integer,intent(out)::st,hf
 real(dp)::n1,n2,nn,rr,d,p,q,r,z,w,y,e1(3),e2(3),dx(3),c(3),cc,a2,b2,as,b,ab,k2,t,th,ds,dr
-real(dp)::a,cf,yc,f,f1,f2,f3,f4,g,g1,g2,g3,g4,y0,y1,y2,q1,q2,q3,q4,iq,is,e,ee,t1,t2,t3,t4,cs,s22,yy,sh,ch,sn,cn,x,mc,sgn,rb,sig,s4,cm,vs,mu,pole,span,i1,i2,x1,x2
+real(dp)::a,cf,yc,f,f1,f2,f3,g,g1,g2,g3,y0,y1,y2,q1,q2,iq,is,e,cs,s22,yy,sh,ch,sn,cn,x,mc,sgn,rb,sig,s4,cm,vs,mu,pole,span,i1,i2,x1,x2,hl,d1
+real(dp)::ef(2),ed(2),es(2),fk(2),fk1(2),fk2(2),yk(2),gk(2),gk1(2),gk2(2)
 real(real32)::wk(4),wt(4),r4(4),m1
 integer::j,k,h,ii
 logical::fg
@@ -43,37 +44,47 @@ if(nr==0.and.t<th)then
   r4(ii)=wk(1)*st_low(j+ii,k+1,h)+wk(2)*st_low(j+ii,k+2,h)+wk(3)*st_low(j+ii,k+3,h)+wk(4)*st_low(j+ii,k+4,h)
  enddo
  cs=cf*(1+((wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4)))*yc)
+ w=1-cs;y=merge(y0+b*w,1-b*cs,cs<=1.6_dp)                   ! y0+b*w: no cancellation at small chords
+ rb=min(1+cs,y/ab);hl=rect_width*rb;a=b*rsqrt2
  if(cs<=1.6_dp)then
-  w=1-cs;a=b*rsqrt2;p=w/(st_ga-w);z=p*p;q=z*z;r=q*q
+  do k=1,2
+   w=(1-cs)+(2*k-3)*hl
+   p=w/(st_ga-w);z=p*p;q=z*z;r=q*q
   f=(((st_f0(0)+p*st_f0(1))+z*(st_f0(2)+p*st_f0(3)))+q*((st_f0(4)+p*st_f0(5))+z*(st_f0(6)+p*st_f0(7)))) &
-    +r*((((st_f0(8)+p*st_f0(9))+z*(st_f0(10)+p*st_f0(11)))+q*((st_f0(12)+p*st_f0(13))+z*(st_f0(14)+p*st_f0(15))))+r*((st_f0(16)+p*st_f0(17))+z*(st_f0(18)+p*st_f0(19))+q*st_f0(20)))
+    +r*(((st_f0(8)+p*st_f0(9))+z*(st_f0(10)+p*st_f0(11)))+q*((st_f0(12)+p*st_f0(13))+z*(st_f0(14)+p*st_f0(15))))
   f=st_f00+p*f
   f1=(((st_f1(0)+p*st_f1(1))+z*(st_f1(2)+p*st_f1(3)))+q*((st_f1(4)+p*st_f1(5))+z*(st_f1(6)+p*st_f1(7)))) &
     +r*(((st_f1(8)+p*st_f1(9))+z*(st_f1(10)+p*st_f1(11)))+q*((st_f1(12)+p*st_f1(13))+z*st_f1(14)))
   f2=(((st_f2(0)+p*st_f2(1))+z*(st_f2(2)+p*st_f2(3)))+q*((st_f2(4)+p*st_f2(5))+z*(st_f2(6)+p*st_f2(7))))+r*((st_f2(8)+p*st_f2(9))+z*(st_f2(10)+p*st_f2(11)))
-  f3=(((st_f3(0)+p*st_f3(1))+z*(st_f3(2)+p*st_f3(3)))+q*((st_f3(4)+p*st_f3(5))+z*(st_f3(6)+p*st_f3(7))))+r*st_f3(8)
-  y=y0+b*w;g=y*f+a
+   fk(k)=f;fk1(k)=f1;fk2(k)=f2;yk(k)=y0+b*w;gk(k)=yk(k)*f+a
+  enddo
  else
-  r=(cs-1)*(cs+1);sh=sqrt(r);is=1/sh;w=log(cs+sh);y=1-b*cs;z=is*is
-  g=((cs-b)*z-y*w*(z*is))*rsqrt2;f=(sh*cs-w)*rsqrt2*(z*is)
-  f1=-(sqrt2-3*cs*f)*z;f2=-(3*f-5*cs*f1)*z;f3=-(8*f1-7*cs*f2)*z
+  do k=1,2
+   x=cs-(2*k-3)*hl;r=(x-1)*(x+1);sh=sqrt(r);is=1/sh;w=log(x+sh);y=1-b*x;z=is*is
+   gk(k)=((x-b)*z-y*w*(z*is))*rsqrt2;f=(sh*x-w)*rsqrt2*(z*is)
+   f1=-(sqrt2-3*x*f)*z;fk(k)=f;fk1(k)=f1;fk2(k)=-(3*f-5*x*f1)*z;yk(k)=y
+  enddo
  endif
- y1=b;q=sqrt(y);iq=1/q
- q1=.5_dp*y1*iq;q2=-q1*q1*iq;q3=-3*q1*q2*iq
- g1=y1*f+y*f1;g2=2*y1*f1+y*f2;g3=3*y1*f2+y*f3
- e=q*g-t
- t1=q1*g+q*g1;t2=q2*g+2*q1*g1+q*g2;t3=q3*g+3*(q2*g1+q1*g2)+q*g3
- z=-e*(t1*t1-.5_dp*e*t2)/(t1*(t1*t1-e*t2)+e*e*t3*(1._dp/6))
+ do k=1,2                                                   ! f = 1/(T-t) and its scaled derivatives at both ends
+  q=sqrt(yk(k));iq=1/q;q1=.5_dp*b*iq;q2=-q1*q1*iq
+  g1=b*fk(k)+yk(k)*fk1(k);g2=2*b*fk1(k)+yk(k)*fk2(k)
+  gk1(k)=hl*g1;gk2(k)=hl*hl*g2
+  is=1/(q*gk(k)-t);d1=hl*(q1*gk(k)+q*g1)*is
+  ef(k)=is;ed(k)=-d1*is;es(k)=(2*d1*d1-hl*hl*(q2*gk(k)+2*q1*g1+q*g2)*is)*is
+ enddo
+ z=rect2(ef,ed,es)
+ if(.not.abs(z)*rect_width<=max_offset)return
+ x=cs-z*hl;w=(1-cs)+z*hl
  if(cs<=1.6_dp)then
-  w=w+z;x=1-w;s22=w*(2-w)
+  x=1-w;s22=w*(2-w);yy=y0+b*w
  else
-  x=cs-z;s22=-((cs-1)-z)*((cs+1)-z)
+  s22=-(x-1)*(x+1);yy=1-b*x
  endif
- if(.not.abs(z)*ab<=max_correction*min((1+x)*ab,y))return
- if(b*(2*x-1)>1)then
-  yy=y+y1*z;fg=.true.
- else
-  p=t/(g+z*(g1+z*(.5_dp*g2+z*(1._dp/6)*g3)));yy=p*p
+ if(b*(2*x-1)>1)then                                        ! near y = 0: sqrt(y) = t/(y*F+a)
+  p=.5_dp*(gk(2)+gk(1));q=.5_dp*(gk(2)-gk(1));f1=.5_dp*(gk1(2)-gk1(1));g1=.5_dp*(gk1(2)+gk1(1))-q
+  f2=.5_dp*(gk2(2)+gk2(1));g2=.5_dp*(gk2(2)-gk2(1));e=z*z
+  f3=(f2-f1)*.125_dp;f2=.5_dp*f1-2*f3;g3=(g2-3*g1)*.125_dp;g2=.5_dp*g1-2*g3
+  p=t/(((p-f2-f3)+e*(f2+e*f3))+z*((q-g2-g3)+e*(g2+e*g3)));yy=p*p;fg=.true.
  endif
  cs=x;if(b>0.and.abs(cs-1)<.05_dp)fg=.true.
 else
@@ -129,22 +140,22 @@ else
  sh=p+p*z*(((-rf(3)+z*rf(5))+q*(-rf(7)+z*rf(9)))+r*((-rf(11)+z*rf(13))-q*rf(15)))
  ch=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+r*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
  sn=2*sh*ch;cn=(ch-sh)*(ch+sh)
- y=y0+2*b*sh*sh;q=sqrt(y);is=1/sn;iq=1/q
- f=(mc+sgn*(x-sn*cn))/(sqrt2*(sn*sn*sn))
- f1=(sgn*sqrt2-3*cn*f)*is;f2=(3*sn*f-4*cn*f1)*is
- f3=(3*cn*f+7*sn*f1-5*cn*f2)*is;f4=(12*sn*f2+10*cn*f1-3*sn*f-6*cn*f3)*is
- y1=b*sn;y2=b*cn
- q1=.5_dp*y1*iq;q2=(.5_dp*y2-q1*q1)*iq;q3=(-.5_dp*y1-3*q1*q2)*iq;q4=(-.5_dp*y2-4*q1*q3-3*q2*q2)*iq
- g=y*f+sgn*b*rsqrt2;g1=y1*f+y*f1;g2=y2*f+2*y1*f1+y*f2;g3=-y1*f+3*(y2*f1+y1*f2)+y*f3;g4=-y2*f-4*y1*f1+6*y2*f2+4*y1*f3+y*f4
- e=q*g-t;ee=e*e
- t1=q1*g+q*g1;t2=.5_dp*(q2*g+2*q1*g1+q*g2)*e;t3=(1._dp/6)*(q3*g+3*(q2*g1+q1*g2)+q*g3)*ee
- t4=(1._dp/24)*(q4*g+4*(q3*g1+q1*g3)+6*q2*g2+q*g4)*(ee*e)
- a=t1*t1-t2;f=t1*(a-t2)+t3
- r=-e*f/(t1*(f+t3)-t2*a-t4)
- if(.not.abs(r)<=max_correction*rb)return
- z=r*r;p=r-r*z*(1._dp/6)
- w=sn+(cn*p-.5_dp*z*sn);s22=w*w;cs=sgn*(cn-(sn*p+.5_dp*z*cn))
- yy=y+(y1*r+.5_dp*z*y2-y1*z*r*(1._dp/6))
+ y=y0+2*b*sh*sh;hl=rect_width*rb
+ z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)        ! 1-cos, sin of the half-width
+ do k=1,2
+  ii=2*k-3;d1=ii*r;ch=sn+(cn*d1-sn*p);w=cn*p+sn*d1;a=cn-w    ! sin, y's change, cos at the end
+  yk(k)=y+b*w;q=sqrt(yk(k));is=1/ch;iq=1/q
+  f=(mc+sgn*((x+ii*hl)-ch*a))/(sqrt2*(ch*ch*ch))
+  f1=(sgn*sqrt2-3*a*f)*is;f2=(3*ch*f-4*a*f1)*is
+  y1=b*ch;y2=b*a;q1=.5_dp*y1*iq;q2=(.5_dp*y2-q1*q1)*iq
+  g=yk(k)*f+sgn*b*rsqrt2;g1=y1*f+yk(k)*f1;g2=y2*f+2*y1*f1+yk(k)*f2
+  e=1/(q*g-t);d1=hl*(q1*g+q*g1)*e
+  ef(k)=e;ed(k)=-d1*e;es(k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*e)*e
+ enddo
+ z=rect2(ef,ed,es)
+ if(.not.abs(z)*rect_width<=max_offset)return
+ r=z*hl;z=r*r;p=z*(.5_dp-z*(1._dp/24));q=r-r*z*(1._dp/6)
+ w=cn*p+sn*q;cs=sgn*(cn-w);yy=y+b*w;w=sn+(cn*q-sn*p);s22=w*w
 endif
 st=0;if(cc<1e-8_dp*nn**2)hf=1
 ! Velocities.
@@ -171,6 +182,12 @@ else
  v2(1)=x2*r2(1)+q*(c(2)*r2(3)-c(3)*r2(2));v2(2)=x2*r2(2)+q*(c(3)*r2(1)-c(1)*r2(3));v2(3)=x2*r2(3)+q*(c(1)*r2(2)-c(2)*r2(1))
 endif
 end subroutine
+! The rectangle ratio Q[((x-c)f)']/Q[f'] over the half-width, from f and its
+! scaled first and second derivatives at the two ends (corrected two-point rule).
+pure real(dp) function rect2(f,d,s) result(z)
+real(dp),intent(in)::f(2),d(2),s(2)
+z=((s(2)+s(1))-(d(2)-d(1)))/(3*(f(2)-f(1))-3*(d(2)+d(1))+(s(2)-s(1)))
+end function
 ! Cubic Lagrange weights at offset p from a cell's first point.
 pure subroutine cubic_weights(p,w)
 real(real32),intent(in)::p

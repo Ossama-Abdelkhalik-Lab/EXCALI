@@ -17,7 +17,7 @@ T = sqrt(y)*(y*F+b/sqrt2) = t. Its starters are cubic interpolations of
                   (sqrt sigma, sqrt k), polynomials in 1/m, sigma =
                   sqrt(1-(t_min/t)**(1/3)); h = 1,2 short way, 3,4 long way,
                   branch -1 then +1.
-st_f0..st_f3 are F and its derivatives in G = 1-C as polynomials in
+st_f0..st_f2 are F and its derivatives in G = 1-C as polynomials in
 p = G/(st_ga-G); F itself is exact at the parabola.
 KL and S0 bound the tabulated k (v > pi/2 and multiple revolutions) and sigma.
 """
@@ -27,8 +27,8 @@ import numpy as np
 
 S2 = np.sqrt(2)
 PI = np.pi
-N_LOW, N_HIGH, N_MIN, N_SIG, N_K, DEG = 32, 32, 64, 24, 32, 4
-KL, S0, EX = .05, .07, 1.04          # EX: the time grids extend 4% past the split
+N_LOW, N_HIGH, N_MIN, N_SIG, N_K, DEG = 32, 32, 128, 20, 28, 4
+KL, S0, EX = .01, .02, 1.04          # EX: the time grids extend 4% past the split
 MS = np.array([1, 2, 3, 4, 6, 10, 20, 1000])
 
 
@@ -183,7 +183,7 @@ def mrev():
 def F_polys():
     """F and its derivatives in G, interpolated at Chebyshev points (60 digits)."""
     mp.mp.dps = 60
-    ga = mp.mpf(4)
+    ga = mp.mpf('2.4')                  # chosen for the smallest errors at these degrees
 
     def Fd(G, n):
         c = 2/(3*mp.sqrt(2))
@@ -193,7 +193,7 @@ def F_polys():
     lo, hi = [G/(ga-G) for G in (mp.mpf('-0.62'), mp.mpf('1.02'))]
     F0 = Fd(mp.mpf(0), 0)
     out = [('st_ga', ga), ('st_f00', F0)]
-    for n, d in ((0, 20), (1, 14), (2, 11), (3, 8)):
+    for n, d in ((0, 15), (1, 14), (2, 11)):
         ps = [(lo+hi)/2+(hi-lo)/2*mp.cos(mp.pi*(j+mp.mpf(1)/2)/(d+1)) for j in range(d+1)]
         A, y = mp.matrix(d+1, d+1), mp.matrix(d+1, 1)
         for i, p in enumerate(ps):

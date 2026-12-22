@@ -1,9 +1,9 @@
 ! EXCALI (EXact Cauchy-Analytic Lambert Integration): Lambert's problem for
 ! every conic and revolution count from the zero-height limit of EXCALI v1's
 ! thin-rectangle ratio, root = c + Q[((x-c)f)']/Q[f'], f = 1/(T-t). Most cases
-! take a table starter and the ratio's small-rectangle limit, one fixed
-! high-order correction (excali_solve_block.inc; one case: excali_solve_case.inc). The
-! rest take a table or closed-form starter and one rectangle. No search or
+! take a table starter and one small rectangle with a two-point rule
+! (excali_solve_block.inc; one case: excali_solve_case.inc). The rest take a table or
+! closed-form starter and one wider Gauss rectangle. No search or
 ! iteration (mrev_edge first locates t_min off the tables). Geometry and time
 ! functions adapted from ConfluentContour's contour_simple.
 module excali_solver
@@ -72,7 +72,9 @@ module excali_solver
    ! Starter tables and polynomials of the main method (solve_block, solve_case) (tools/gen_starters.py).
    include 'excali_starters.inc'
    real(dp),parameter :: cpi=1.30480303522730101_dp   ! (pi/sqrt2)**(1/3)
-   real(dp),parameter :: max_correction=4e-4_dp                 ! solve_block: largest correction accepted, over R
+   ! solve_block, solve_case: the rectangle's half-width and the largest accepted
+   ! root distance from its centre, over the distance to the next singularity.
+   real(dp),parameter :: rect_width=.5_dp**9,max_offset=8e-4_dp
    ! Transfer frame normalized by the larger radius (see geometry).
    type :: frame
       real(dp) :: scale,rn1,rn2,e1(3),e2(3),t1v(3),t2v(3),cs,ss,s1,s2,p,q,a,b,y0,yend,ypi,t
