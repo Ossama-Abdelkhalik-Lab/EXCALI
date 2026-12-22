@@ -1400,8 +1400,9 @@ is smaller):
 | R_s/1024 | 4.7e-20 | 2.1e-20 | 1.6e-20 |
 
 A one-point version (one Householder step, the limit of a vanishing contour) was
-also built. It was equally fast on the hard mix, but encloses nothing and its error
-bound at the starter tolerance is only about 1e-14, so it was dropped.
+also built. With the same tables it was 0-10% faster in batch and as accurate in
+measurement, but it encloses nothing and its error bound at the starter tolerance is
+only about 1e-14, so it was dropped.
 
 `main` is d11fde4. Apple M1 Pro, gfortran, the comparison's flags (`-O3
 -ffree-line-length-none -fno-fast-math`), one thread, interleaved best of 4, all
