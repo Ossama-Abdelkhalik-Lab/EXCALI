@@ -1379,3 +1379,81 @@ The easy threshold moves from tau >= -0.6 to tau >= -0.75, in both `zero_rev_sta
 | zero_rev | 214.7 / 110.0 | 214.7 / 108.2 |
 | harness_mixed | 124.0 / 97.0 | 125.0 / 95.7 |
 | adversarial | 193.9 / 170.2 | 193.9 / 170.0 |
+
+## Main method: one table starter and one fixed high-order correction (2026-12-22)
+
+Most cases now skip the rectangle. A finer starter and one fixed correction, the
+small-contour limit of the rectangle ratio (one Householder step, third order for
+`v < pi/2` and hyperbolas, fourth order otherwise), replace it (README, Method).
+`solve_block` replaces `vector_block` and also takes multiple revolutions;
+`solve_case` is its scalar twin. `main` is d11fde4. Apple M1 Pro, gfortran, the
+comparison's flags (`-O3 -ffree-line-length-none -fno-fast-math`), one thread,
+interleaved best of 5, all cases of each set including those left to the rectangle.
+
+ns per solve, `main` → new:
+
+| Set | cases | single | batch of 10 | batch of 1,000 | whole set |
+|---|---:|---:|---:|---:|---:|
+| hard mix (1/3 hyperbolic, 1/3 near-parabolic, 27% multi-rev) | 24,000 | 158 → 115 | 180 → 83 | 162 → 64 | 158 → 64 |
+| ellipses, `v > pi/2` | 30,000 | 149 → 122 | 74 → 56 | 68 → 48 | 67 → 48 |
+| `v < pi/2`, parabolic, hyperbolic | 30,000 | 129 → 92 | 151 → 57 | 134 → 48 | 132 → 48 |
+| multiple revolutions | 30,000 | 211 → 180 | 178 → 102 | 179 → 92 | 175 → 90 |
+| zero_rev | 100,000 | 212 → 111 | 132 → 69 | 120 → 56 | 118 → 56 |
+| multirev | 10,000 | 202 → 184 | 175 → 109 | 170 → 97 | 170 → 95 |
+| adversarial | 4,771 | 212 → 181 | 209 → 161 | 190 → 140 | 187 → 140 |
+| **slower:** mcliff_l (outside the tables) | 48,000 | 161 → 181 | 136 → 161 | 133 → 155 | 128 → 154 |
+| **slower:** fold | 19,200 | 397 → 418 | 346 → 416 | 339 → 406 | 342 → 410 |
+| **slower:** infeasible | 760 | 171 → 192 | 175 → 208 | | 170 → 199 |
+
+Through the comparison's gateway (`benchmark_native_solvers`, 20,000 circular
+cases): batch 70 → 43 ns, single 137 → 82 ns; ivLam 224 and 228 ns.
+`benchmark_mixed`, single solves: 0.75 → 0.53 of ivLam's time overall.
+
+Accuracy against quad references, larger endpoint error in units of `2^-52 |v1|`,
+batch, `main` → new:
+
+| Set | p50 | p99 | max |
+|---|---|---|---|
+| hard mix | 1.29 → 0.98 | 18.2 → 16.0 | 7.1e3 → 4.1e3 |
+| zero_rev | 1.50 → 0.98 | 504 → 14.3 | 1.5e6 → 820 |
+| harness_mixed | 1.36 → 0.92 | 4.85 → 4.32 | 169 → 14 |
+| multirev | 1.76 → 1.55 | 64.9 → 61.5 | 1.5e4 → 8.2e3 |
+| sweep_multi | 1.81 → 1.57 | 75.1 → 75.1 | 8.2e3 → 8.2e3 |
+| mstress2 | 1.50 → 1.08 | 7.62 → 7.73 | 316 → 316 |
+| mband | 0.82 → 0.78 | 11.2 → 10.8 | 846 → 846 |
+
+p99 is 1% higher on `mstress2` in batch, and 7% higher on `mband` in single solves
+(11.2 → 12.0). In `benchmark_mixed` the largest `elliptic_long` error rises from
+3.2e-15 to 1.3e-14 (ivLam 1.6e-13); against quad references, long-way ellipses
+improve at p50 and p90, and p99 is within 6% on `zero_rev` (25.1 → 26.5).
+
+Checks:
+
+- Statuses and half flags are identical to `main` on all 15 reference sets, single
+  and batch. In 4 million random stress cases (transfer angles to 1e-7 rad from 0
+  and 180 degrees, radius ratios to 1e-6, times from 1e-4 to 1e5 parabolic times,
+  up to 1,000 revolutions) 3 cases change, all from 2 (low confidence) to 0.
+- The largest velocity difference from `main` there is 1.4e-9, near collinear geometry.
+- Single and batch solves agree within 7e-12 on every set (previous status-2
+  exceptions at the fold unchanged: 4 of 19,200). New test: `single_against_batch`.
+  It was written after `solve_case` briefly used `rlog` (1e-9) for hyperbolas; the
+  existing tests passed with that error.
+- CTest passes with and without OpenMP; 8 threads give bit-identical results to 1.
+- Linux x86-64 (Docker gcc:14, emulated, no fused multiply-add): the standalone
+  test passes, statuses identical on five sets, accuracy no worse than `main`
+  except `sweep_multi` p99 (79.7 → 81.9).
+
+Found on the way:
+
+- gfortran vectorizes a 4-point table lookup with a polynomial in `1/m` only when
+  the polynomial is written out; as an inner loop it took 36 instead of 5 ns.
+- `y` at the pole must be `k2` itself. `1-(1-k2)` cost up to 50 eps at small chords.
+- Passing `y` to the velocities, not `1/sqrt(y)`, removed four roundings common to
+  every component (p50 1.27 → 1.08 on `mstress2`).
+- A more accurate sine and a fourth derivative did not change the measured errors;
+  the fourth order is kept for its truncation margin (about 2 ns).
+
+Renamed here (earlier entries keep the old names): `excali_stages.inc` is
+`excali_rectangle.inc`, `excali_tables.inc` is `excali_rectangle_tables.inc`,
+`gen_tables.py` is `gen_rectangle_tables.py`, `staged_block` is `rectangle_block`,
+`fast_coordinate` and `fast_accept` are `rect_coordinate` and `rect_accept`.

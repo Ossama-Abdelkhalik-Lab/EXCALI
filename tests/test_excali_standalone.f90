@@ -8,7 +8,7 @@ program test_excali_standalone
    integer,parameter::dp=real64
    real(dp),parameter::pi=acos(-1._dp)
    real(dp)::r1(3),r2(3),w1(3),w2(3),v1(3),v2(3),th,t,scale,mu,tu,vu,e,a,hh,nu,rr,mm
-   integer::i,m,d,b,s,h,j,found
+   integer::i,m,d,b,s,h,j,k_,found
    do m=0,10
       do i=1,50
          th=.03_dp+(2*pi-.06_dp)*i/51
@@ -56,5 +56,36 @@ program test_excali_standalone
    if(s/=-1)error stop 'invalid time'
    call excali_solve([1._dp,0._dp,0._dp],[-1._dp,0._dp,0._dp],pi,1._dp,1,0,-1,v1,v2,s)
    if(s/=-2)error stop 'plane required'
+   call single_against_batch
    print *, 'PASS: EXCALI independent conic truth, branches, antipodal geometry, units and input statuses'
+contains
+   ! excali_one and excali_batch evaluate the same formulas in separate code:
+   ! random 3-D cases in every regime must agree to rounding (times the
+   ! conditioning near a minimum time, hence the 2% margin above it).
+   subroutine single_against_batch
+      integer,parameter::n=20000
+      real(dp),allocatable::p1(:,:),p2(:,:),tt(:),a1(:,:),a2(:,:)
+      integer::dir(n),nr(n),br(n),st(n),hf(n),st1,hf1,ii,nok
+      real(dp)::u(10),x1(3),x2(3),sm,tm,worst
+      allocate(p1(3,n),p2(3,n),tt(n),a1(3,n),a2(3,n))
+      call random_seed(size=ii);call random_seed(put=[(4711+k_,k_=1,ii)])
+      do ii=1,n
+         call random_number(u)
+         p1(:,ii)=u(1:3)-.5_dp;p2(:,ii)=u(4:6)-.5_dp
+         dir(ii)=merge(1,-1,u(7)>.5_dp);br(ii)=merge(1,-1,u(8)>.5_dp);nr(ii)=0
+         sm=(norm2(p1(:,ii))+norm2(p2(:,ii))+norm2(p2(:,ii)-p1(:,ii)))/2
+         tm=pi*sqrt(sm**3/2)
+         if(mod(ii,4)==0)nr(ii)=1+int(8*u(9))
+         tt(ii)=merge(tm*10**(5*u(10)-3.5_dp),tm*nr(ii)*(1.02_dp+3*u(10)),nr(ii)==0)
+      enddo
+      call excali_batch(n,p1,p2,tt,dir,a1,a2,st,hf,nr,br);worst=0;nok=0
+      do ii=1,n
+         call excali_one(p1(:,ii),p2(:,ii),tt(ii),dir(ii),x1,x2,st1,hf1,nr(ii),br(ii))
+         if(st1/=st(ii).or.hf1/=hf(ii))error stop 'single and batch status'
+         if(st1/=0)cycle
+         nok=nok+1;worst=max(worst,norm2(x1-a1(:,ii))/norm2(x1),norm2(x2-a2(:,ii))/norm2(x2))
+      enddo
+      print '(a,i6,a,es9.1)','  single against batch:',nok,' solved, largest relative difference',worst
+      if(nok<n*8/10.or.worst>2e-11_dp)error stop 'single and batch disagree'
+   end subroutine
 end program

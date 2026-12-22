@@ -1,5 +1,5 @@
-   ! The solver's stages, included in the contains part of both staged_block
-   ! (the batch path's staged block) and excali_one (the scalar path), so each host has its own
+   ! The solver's stages, included in the contains part of both rectangle_block
+   ! (rectangle_block, batches) and rectangle_case (one case), so each host has its own
    ! internal copy that the compiler can inline; the formulas exist once.
 
       ! Transfer frame, normalized by the larger radius: unit vectors, the
@@ -58,16 +58,16 @@
       ! Multiple-revolution starter: the cheap bound (every ellipse through both
       ! points has a >= s/2, so T > m*pi*(s/2)**1.5*sqrt2 rejects most
       ! infeasible times), the tables, the fold. stat 1: the root x in
-      ! coordinate k (1: v, 2: pi-v past 3pi/4), fast unless t = t_min (x = v*);
+      ! coordinate k (1: v, 2: pi-v past 3pi/4), ready unless t = t_min (x = v*);
       ! 5: infeasible; -4: off the tables (mrev_edge). [lo,hi]: the branch's
       ! bracket in coordinate k (lo = 0, hi = pi on entry); hs, hc at x.
-      pure subroutine mrev_start(g,m,br,k,x,lo,hi,hs,hc,stat,fast,easy)
+      pure subroutine mrev_start(g,m,br,k,x,lo,hi,hs,hc,stat,ready,easy)
          type(frame),intent(in)::g
          integer,intent(in)::m,br
          integer,intent(inout)::k
          real(dp),intent(inout)::x,lo,hi,hs,hc
          integer,intent(out)::stat
-         logical,intent(out)::fast,easy
+         logical,intent(out)::ready,easy
          real(dp)::chord,semi,vs,e,tau
          chord=sqrt((g%rn1-g%rn2)**2+4*g%rn1*g%rn2*g%ss**2);semi=(g%rn1+g%rn2+chord)/2
          stat=5;tau=g%a/(sqrt2*semi)/(1+sqrt(chord/semi))
@@ -81,7 +81,7 @@
          if(stat==2)then
             call mrev_fold(g,m,br,vs,x,stat);k=1
          endif
-         fast=stat==1
+         ready=stat==1
          if(stat==3)then
             stat=1;x=vs                             ! t = t_min: the root is v* itself
          elseif(stat/=5)then
@@ -173,7 +173,7 @@
       ! it. wb is the short-way branch point; near marks the near-parabolic
       ! window (velocities use Lagrange f,g); fin marks a series that is
       ! already the root. Every starter is within 6.4% of the singularity
-      ! bound R, so every rectangle is the same (fast_coordinate).
+      ! bound R, so every rectangle is the same (rect_coordinate).
       !
       !   region                         k      starter
       !   parabola                       0      x = 0
@@ -277,7 +277,7 @@
       ! min(v,pi-v) (ellipses), min(w,pi) or min(2w,wb-w,pi) (w),
       ! min(xi,2w,pi) (xi), |X| near the parabola, the bracket for m>0.
       ! el = R/4 (R/8 for m>0), or R/64 when the starter is easy, floored to a power of two.
-      pure subroutine fast_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc,easy)
+      pure subroutine rect_coordinate(k,x,m,y0,b,wb,lo,hi,kind1,c,el,rb,hs,hc,easy)
          integer,intent(in)::k,m
          real(dp),intent(in)::x,y0,b,wb,lo,hi
          logical,intent(in)::easy
@@ -312,7 +312,7 @@
 
       ! The rectangle's root is final: move the root and its half-angle
       ! functions to it (ok false only for a non-finite result).
-      pure subroutine fast_accept(kind1,c,dd,hs,hc,k,x,ok)
+      pure subroutine rect_accept(kind1,c,dd,hs,hc,k,x,ok)
          integer,intent(in)::kind1
          real(dp),intent(in)::c,dd
          real(dp),intent(inout)::hs,hc
