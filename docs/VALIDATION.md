@@ -1379,3 +1379,98 @@ The easy threshold moves from tau >= -0.6 to tau >= -0.75, in both `zero_rev_sta
 | zero_rev | 214.7 / 110.0 | 214.7 / 108.2 |
 | harness_mixed | 124.0 / 97.0 | 125.0 / 95.7 |
 | adversarial | 193.9 / 170.2 | 193.9 / 170.0 |
+
+## Main method: better starter tables and a two-point rectangle (2026-12-22)
+
+New starter tables (`tools/gen_starters.py`), in one frame for every conic and
+revolution count, land within 8e-4 of the distance `R_s` to the next singularity.
+The contour then shrinks to a half-width `R_s/512`, still enclosing the root, and
+two points (its ends, with `T`, `T'`, `T''`) replace the 4 or 8 Gauss points.
+`solve_block` replaces `vector_block` and also takes multiple revolutions;
+`solve_case` does the same for one case.
+
+Worst truncation error of the root over `R_s`, 60-digit arithmetic, 40 random
+cases per row, starter offset 4e-4 (at the 8e-4 limit every R_s/256 and R_s/512 entry
+is smaller):
+
+| Half-width | ellipses past 90 deg | multiple revolutions | low side |
+|---|---:|---:|---:|
+| R_s/256 | 3.6e-16 | 1.2e-16 | 9.5e-17 |
+| **R_s/512** | 5.4e-18 | 3.6e-18 | 1.9e-18 |
+| R_s/1024 | 4.7e-20 | 2.1e-20 | 1.6e-20 |
+
+A one-point version (one Householder step, the limit of a vanishing contour) was
+also built. With the same tables it was 0-10% faster in batch and as accurate in
+measurement, but it encloses nothing and its error bound at the starter tolerance is
+only about 1e-14, so it was dropped.
+
+`main` is d11fde4. Apple M1 Pro, gfortran, the comparison's flags (`-O3
+-ffree-line-length-none -fno-fast-math`), one thread, interleaved best of 4, all
+cases of each set including those left to the fallback. ns per solve, `main` -> new:
+
+| Set | cases | single | batch of 10 | batch of 1,000 | whole set |
+|---|---:|---:|---:|---:|---:|
+| hard mix (1/3 hyperbolic, 1/3 near-parabolic, 27% multi-rev) | 24,000 | 158 -> 117 | 187 -> 90 | 161 -> 65 | 162 -> 64 |
+| ellipses, `v > pi/2` | 30,000 | 154 -> 105 | 75 -> 51 | 70 -> 44 | 69 -> 44 |
+| `v < pi/2`, parabolic, hyperbolic | 30,000 | 132 -> 99 | 151 -> 66 | 135 -> 54 | 134 -> 53 |
+| multiple revolutions | 30,000 | 206 -> 164 | 179 -> 85 | 179 -> 73 | 176 -> 74 |
+| zero_rev | 100,000 | 217 -> 115 | 134 -> 78 | 123 -> 60 | 122 -> 60 |
+| multirev | 10,000 | 209 -> 163 | 177 -> 87 | 174 -> 76 | 173 -> 76 |
+| mband (short chords, multi-rev) | 100,000 | 196 -> 130 | 131 -> 79 | 128 -> 69 | 127 -> 67 |
+| adversarial | 4,771 | 216 -> 178 | 217 -> 162 | 200 -> 135 | 190 -> 137 |
+| mcliff_l | 48,000 | 165 -> 167 | 138 -> 147 | 133 -> 131 | 132 -> 131 |
+| **slower:** fold | 19,200 | 402 -> 426 | 355 -> 393 | 341 -> 382 | 343 -> 386 |
+| **slower:** infeasible | 760 | 176 -> 200 | 188 -> 225 | | 179 -> 208 |
+
+Accuracy against quad references, larger endpoint error in units of `2^-52 |v1|`,
+batch, `main` -> new:
+
+| Set | p50 | p99 | max |
+|---|---|---|---|
+| hard mix | 1.29 -> 0.96 | 18.2 -> 14.5 | 7.1e3 -> 4.1e3 |
+| zero_rev | 1.50 -> 0.97 | 504 -> 13.7 | 1.5e6 -> 872 |
+| harness_mixed | 1.36 -> 0.91 | 4.85 -> 4.11 | 169 -> 14 |
+| multirev | 1.76 -> 1.52 | 64.9 -> 57.4 | 1.5e4 -> 8.2e3 |
+| sweep_multi | 1.81 -> 1.60 | 75.1 -> 75.1 | 8.2e3 -> 8.2e3 |
+| mstress2 | 1.50 -> 1.08 | 7.62 -> 7.82 | 316 -> 316 |
+| mband | 0.82 -> 0.76 | 11.2 -> 10.6 | 846 -> 846 |
+
+Not better everywhere: `mstress2` p99 is 3% higher in batch and its maximum rises
+from 316 to 407 in single solves; `mband` p99 rises from 11.2 to 12.9 and
+`sweep_multi` p99 from 75 to 77 in single solves. These are cases near a minimum
+time, where the rounding of the input time dominates.
+
+Checks:
+
+- Statuses and half flags are identical to `main` on all 16 sets, single and batch.
+  4 million random stress cases, each solved single and in batch (angles to 1e-12 rad
+  from 0 and 180 degrees, radius ratios to 1e-6, times from 1e-4 to 1e5 parabolic
+  times, up to 1,000 revolutions): 2 statuses change, both from 2 (low confidence)
+  to 0. Velocity differences times sin(angle), the transfer plane's conditioning,
+  stay below 3e-12 (3e-10 for hyperbolas).
+- Threaded batches are bit-identical to serial ones. EXCALI's own tests pass with and
+  without OpenMP, and on Linux x86-64 (gcc:14, emulated), where 600,000 stress cases and
+  five reference sets also match `main`'s statuses (one 2 -> 0).
+- Single and batch solves agree within 7e-12 on every set (status-2 exceptions at
+  the fold unchanged: 4 of 19,200). New test `single_against_batch`, which would have
+  caught two errors made on the way: a 1e-9 logarithm for hyperbolas, and a rectangle
+  sized from a cancelled `1-b*C` at chords near 1e-9, which returned wrong velocities
+  with status 0.
+
+Table limits and widths (batch ns: multi-rev / multirev): k >= 0.05, sigma >= 0.07,
+24x32 table: 91 / 98; k >= 0.01, sigma >= 0.02, 20x28 table (shipped, 45 KB): 73 / 77;
+32x48 table: 77 / 80. Block sizes 32, 128 and 256 are up to 10% slower than 64.
+
+Also found:
+
+- gfortran vectorizes a 4-point table lookup with a polynomial in `1/m` only when
+  the polynomial is written out; as an inner loop it took 36 instead of 5 ns.
+- `y` at the pole must be `k2` itself. `1-(1-k2)` cost up to 50 eps at small chords.
+- Passing `y` to the velocities, not `1/sqrt(y)`, removes four common roundings.
+- F, F', F'' as polynomials in `G/(2.4-G)` need degrees 15, 14, 11; with `G/(4-G)`,
+  F alone needed 20.
+
+Renamed here (earlier entries keep the old names): `excali_stages.inc` is
+`excali_rectangle.inc`, `excali_tables.inc` is `excali_rectangle_tables.inc`,
+`gen_tables.py` is `gen_rectangle_tables.py`, `staged_block` is `rectangle_block`,
+`fast_coordinate` and `fast_accept` are `rect_coordinate` and `rect_accept`.
