@@ -5,7 +5,7 @@
  * Fortran (3,n) arrays and as a C-contiguous NumPy array of shape (n,3): no
  * copy is made. Outputs are always written; check status before using them:
  *   0 solved; 1 coalesced multi-revolution roots at the minimum time;
- *   2 solved, low confidence; 5 time below the multi-revolution minimum;
+ *   5 time below the multi-revolution minimum (2 is no longer returned);
  *  -1 invalid input; -2 degenerate geometry or missing antipodal plane;
  *  -3 nonunique collinear geometry; -4 numerical failure.
  * Failed cases return NaN velocities. direction = +1 follows r1 x r2, -1 the
