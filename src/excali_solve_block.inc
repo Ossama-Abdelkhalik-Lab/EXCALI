@@ -100,11 +100,12 @@ else
  y=cbrt_c(p)
 endif
 end function
-subroutine solve_block(n,r1,r2,tof,dir,v1,v2,st,hf,nr,br)
+subroutine solve_block(n,r1,r2,tof,dir,v1,v2,st,hf,nr,br,root)
 integer,intent(in)::n,dir(n),nr(n),br(n)
 real(dp),intent(in)::r1(3,n),r2(3,n),tof(n)
 real(dp),intent(out)::v1(3,n),v2(3,n)
 integer,intent(out)::st(n),hf(n)
+real(dp),intent(out),optional::root(3,n)                     ! as solve_case's, where st = 0
 real(dp),dimension(nb)::ds,ir1,ir2,cx,cy,cz,cc,pp,qq,a2,b2,as,sg,dr,rr,isr,tn,bn,k2,sd,nn,e1x,e1y,e1z,e2x,e2y,e2z,wsel,c1,c2,dxx,dyy,dzz,fgw,wz1,wz2,rn1,rn2,mbn,mbr,mcm,mvs,p2v,p1,p2,ga1,ga2,ga3,gb1,gb2,gb3
 real(dp),dimension(nb)::u1,u2,hw,u,cv,sv2,x1a,x1b,x2a,x2b,k1,kk2
 real(dp),dimension(nb)::b,a,t,x,y0,mc,sgn,rb,iy,co,s22,dd,cf,yc,tc,kc,mu,pm
@@ -461,4 +462,9 @@ do i=1,n
   v1(:,i)=ieee_value(0._dp,ieee_quiet_nan);v2(:,i)=v1(:,i)
  endif
 enddo
+if(present(root))then
+ do i=1,n
+  root(1,i)=cv(i);root(2,i)=u(i);root(3,i)=sv2(i)
+ enddo
+endif
 end subroutine

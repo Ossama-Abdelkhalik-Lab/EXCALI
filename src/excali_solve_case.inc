@@ -2,13 +2,14 @@
 ! st: 0 solved; 1 t = t_min; 5 below the minimum time; -9 left to special_case.
 ! Not inlined: inside excali_one, gfortran 13 and 14 keep more of its values on the stack
 ! (multiple revolutions 5-7% slower on ARM).
-pure subroutine solve_case(r1,r2,tof,dir,v1,v2,st,hf,nr,br,plane)
+pure subroutine solve_case(r1,r2,tof,dir,v1,v2,st,hf,nr,br,plane,root)
 !GCC$ ATTRIBUTES noinline :: solve_case
 real(dp),intent(in)::r1(3),r2(3),tof
 integer,intent(in)::dir,nr,br
 real(dp),intent(out)::v1(3),v2(3)
 integer,intent(out)::st,hf
 real(dp),intent(in),optional::plane(3)                       ! r1 x r2 (any length) at 180 degrees
+real(dp),intent(out),optional::root(3)                       ! for case_jacobian; solved cases only
 real(dp)::n1,n2,nn,rr,d,p,q,r,z,w,y,e1(3),e2(3),dx(3),c(3),cc,a2,b2,as,b,ab,k2,t,th,ds,dr
 real(dp)::a,cf,yc,f,f1,f2,f3,g,g1,g2,g3,y0,y1,y2,q1,q2,iq,is,e,cs,s22,yy,sh,ch,sn,cn,x,mc,sgn,rb,sig,s4,cm,vs,mu,pole,span,i1,i2,x1,x2,hl,d1,ys,xs,w0
 real(dp)::rt(5),tj(0:3)                                      ! the rare routines' results: variables passed to them would stay in memory
@@ -203,6 +204,7 @@ endif
 st=0;if(.not.low)st=fin
 if(cc<1e-8_dp*nn**2)hf=1
 ! Velocities.
+if(present(root))root=[cs,yy,s22]
 z=1/sqrt(rr*yy);y=z/as;w=rr*yy
 i1=abs(dr+rr*ys)-.5_dp*abs(dr);i2=abs(dr-rr*ys)-.5_dp*abs(dr)
 if((fg.and.a2>.18_dp*nn).or.(a2>1.5_dp*nn.and.i1>0.and.i2>0))then
