@@ -106,20 +106,33 @@ contains
       real(dp),intent(out)::v1(3),v2(3)
       integer,intent(out)::status
       real(dp),optional,intent(in)::plane_normal(3)
-      real(dp)::sc,tt,vscale
+      ! Squared radii, mu and tof inside these bounds cannot overflow or
+      ! underflow below; NaN and infinities fail the tests.
+      real(dp),parameter::big=1e100_dp,small=1e-100_dp
+      real(dp)::a1(3),a2(3),q1,q2,u,sc,tt,vscale
       integer::half
-      v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
-      if(.not.all(ieee_is_finite(r1)).or..not.all(ieee_is_finite(r2)))return
-      if(.not.ieee_is_finite(mu).or..not.ieee_is_finite(tof).or.mu<=0.or.tof<=0)return
-      sc=max(norm2(r1),norm2(r2));if(sc<=0.or..not.ieee_is_finite(sc))return
-      vscale=sqrt(mu/sc);tt=tof*vscale/sc
-      if(.not.(vscale>tiny(sc).and.vscale<huge(sc)).or..not.(tt>tiny(sc).and.tt<huge(sc)))then
-         ! Extreme units: scale through logarithms.
-         tt=exp(log(tof)+.5_dp*log(mu)-1.5_dp*log(sc))
-         vscale=exp(.5_dp*(log(mu)-log(sc)))
+      q1=r1(1)*r1(1)+r1(2)*r1(2)+r1(3)*r1(3);q2=r2(1)*r2(1)+r2(2)*r2(2)+r2(3)*r2(3)
+      if(q1<big**2.and.q2<big**2.and.max(q1,q2)>small**2.and.mu>small.and.mu<big.and.tof>small.and.tof<big)then
+         ! Usual magnitudes: the length unit is the power of two at or below
+         ! the larger radius, so the positions scale exactly.
+         u=pow2m(shifta(-kexp(max(q1,q2)),1))
+         vscale=sqrt(mu*u);tt=tof*vscale*u
+         a1=r1*u;a2=r2*u
+      else
+         v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
+         if(.not.all(ieee_is_finite(r1)).or..not.all(ieee_is_finite(r2)))return
+         if(.not.ieee_is_finite(mu).or..not.ieee_is_finite(tof).or.mu<=0.or.tof<=0)return
+         sc=max(norm2(r1),norm2(r2));if(sc<=0.or..not.ieee_is_finite(sc))return
+         vscale=sqrt(mu/sc);tt=tof*vscale/sc
+         if(.not.(vscale>tiny(sc).and.vscale<huge(sc)).or..not.(tt>tiny(sc).and.tt<huge(sc)))then
+            ! Extreme units: scale through logarithms.
+            tt=exp(log(tof)+.5_dp*log(mu)-1.5_dp*log(sc))
+            vscale=exp(.5_dp*(log(mu)-log(sc)))
+         endif
+         if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)return
+         a1=r1/sc;a2=r2/sc
       endif
-      if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)return
-      call excali_one(r1/sc,r2/sc,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
+      call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
       if(status>=0.and.status<=2)then
          v1=v1*vscale;v2=v2*vscale
       endif
