@@ -1474,3 +1474,123 @@ Renamed here (earlier entries keep the old names): `excali_stages.inc` is
 `excali_rectangle.inc`, `excali_tables.inc` is `excali_rectangle_tables.inc`,
 `gen_tables.py` is `gen_rectangle_tables.py`, `staged_block` is `rectangle_block`,
 `fast_coordinate` and `fast_accept` are `rect_coordinate` and `rect_accept`.
+
+## Early infeasible status on the main path (2026-12-29)
+
+The main path already forms `s4 = 1-(t_min/t)^(1/3)` from `st_min`. It now returns
+status 5 itself when `s4 < -1e-5` (time about 0.003% or more below the tabulated
+minimum) instead of passing the case to the fallback. Near-collinear geometry
+(`sin(theta) < 1e-13`) still goes to the fallback, which decides its status.
+
+- **Margin.** `st_min` against the minimum of `T` evaluated in quad precision, over
+  322 revolution counts from 1 to 2e9, 8,129 values of `k` from 0.01 to 1 and both
+  ways: the error in `(t_min/m)^(1/3)` lies in [-2.41e-6, +2.33e-6] (7.2e-6 in time).
+  The threshold is 4 times that.
+- **Accuracy and statuses:** unchanged on the quad-reference sets and 4.4 million
+  random cases, batch and single. 2,000,000 rotated geometries at
+  `t_min*(1-10^-k)`, k = 1 to 9: statuses and half flags identical, batch and single.
+- **Time** (M1 Pro, ns per case, before -> after): requests 0.1% and 1% below the
+  minimum, single 90 -> 35, batch 85 -> 37; multi-revolution batch with half the
+  times cut a thousandfold, single 126 -> 110, batch 77 -> 61. Feasible sets are within noise.
+  Times within 0.003% of the minimum cost what they did.
+
+## Python call overhead; scaling of excali_batch_mu (2026-12-29)
+
+`python/excali.py` `solve` passes one pointer to a reused `excali_record` (`excali_solve_record`) in place of eleven ctypes arguments; `batch` takes array addresses without `.ctypes.data`. `excali_batch_mu` multiplies the times and solved velocities by sqrt(mu) inside `excali_batch`'s blocks (optional argument `rtmu`) instead of in serial loops around it, and no longer copies `tof` into an allocated array. Results are bit-identical.
+
+Apple silicon, GNU Fortran 16.2, Python 3.14, mu = 398600.4418; before -> after, ns.
+
+| Python (best of 5) | before | after |
+|---|---:|---:|
+| `solve`, float64 arrays | 4050-4090 | 1055 |
+| `solve`, lists of floats | 4470-4560 | 1065-1075 |
+| `batch` of 10, per case | 1120 | 745-785 |
+| `batch` of 1,000, per case | 95 | 86-94 |
+| `batch` of 1,000,000, per case | 12.3 | 10.7 (one run of two: 15.9) |
+
+An empty C function called through ctypes with one pointer takes 112 ns, `excali_solve_record` on a filled record 262 ns, and a Python function that only returns two new (3,) views of a copied array 283 ns. The overhead above the solve fell about 4.4 times (3,900 to 900 ns).
+
+| `excali_batch_mu`, 1,000,000 mixed cases, per case (best of 7, interleaved, three runs) | 1 thread | 2 | 4 | 6 |
+|---|---:|---:|---:|---:|
+| before | 63.4-65.0 | 34.0-34.6 | 19.0-19.1 | 13.6-13.8 |
+| after | 63.2-64.8 | 33.6-34.2 | 17.8-18.1 | 12.3 |
+
+The mu = 1 Fortran paths are unchanged in time (0.94-1.02x over three rounds). Accuracy and statuses against quad-precision references are unchanged.
+
+## Batches on one thread, and single solves (2026-12-29)
+
+`solve_block` (batches), same formulas and tables:
+
+- The velocity stage computed Lagrange and radial/transverse forms in ten loops and merged them. It is now three loops that every case shares: each test is stored as a 0/1 factor, and the factors weight the forms. Products with a stored 0 or 1 are exact, so the chosen form keeps its rounding.
+- The case lists are built without branches on the data.
+- A bicubic lookup passes its cell's first element to a small routine with fixed offsets, so the compiler loads four whole columns in place of 16 single values.
+- The cube-root guess and the split of `cosh w` into exponent and fraction turn integers into reals through the bits of `2**52+i`: x86 before AVX-512 has no vector instruction for that conversion, and it kept those loops scalar there.
+
+Single solves:
+
+- `excali_solve` divided both positions by `norm2` of the larger one. Usual magnitudes (squared radius, `mu` and `tof` within 1e-100 to 1e100) are now scaled by a power of two, which is exact and needs no division; the rest keep the old path.
+- `solve_case` picks the velocity formula from the starter in place of the finished root (they differ by less than 0.0008 of the distance to the next singularity), so a wrongly predicted branch no longer waits for the root.
+- `excali_batch` with one case and no `mu` calls `excali_one` before anything else (1 to 6 ns less on native Linux).
+
+Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fortran 16.2, one thread; ns per case, before -> after:
+
+| Set | `excali_one` | `excali_solve` | batch of 10 | batch of 1,000 | all cases in one call |
+|---|---:|---:|---:|---:|---:|
+| zero revolutions, before 90 degrees of v | 99 -> 90 | 136 -> 105 | 67 -> 55 | 54 -> 41 | 54 -> 42 |
+| zero revolutions, after 90 degrees of v | 108 -> 99 | 146 -> 116 | 51 -> 46 | 45 -> 38 | 44 -> 39 |
+| multiple revolutions | 163 -> 156 | 204 -> 171 | 84 -> 81 | 75 -> 71 | 75 -> 70 |
+| mixed (`user24`) | 117 -> 108 | 159 -> 124 | 89 -> 81 | 65 -> 55 | 64 -> 54 |
+| `zero_rev` | 113 -> 100 | 163 -> 112 | 76 -> 68 | 59 -> 48 | 59 -> 50 |
+
+**Native Linux** (GitHub runners, one thread, `-O3 -fno-fast-math`, best of 5 to 7 interleaved rounds, 20,000 random cases of each kind rotated in 3-D, 1,000 cases per call; ns per case, previous version -> this one):
+
+| Processor | GCC | after 90 degrees | before 90, with hyperbolas | multiple revolutions |
+|---|---|---:|---:|---:|
+| AMD EPYC 7763 | 13.4 | 100 -> 82 | 115 -> 90 | 132 -> 121 |
+| AMD EPYC 7763 | 13.4, AVX2 | 70 -> 52 | 76 -> 55 | 91 -> 84 |
+| AMD EPYC 9V74 | 13.4 | 84 -> 69 | 99 -> 74 | 112 -> 103 |
+| AMD EPYC 9V74 | 13.4, AVX2 | 58 -> 43 | 64 -> 45 | 75 -> 68 |
+| AMD EPYC 9V74 | 14.3 (AVX2) | 59 -> 43 | 68 -> 44 | 84 -> 69 |
+| Intel Xeon 6975P-C | 13.4 | 69 -> 58 | 79 -> 62 | 92 -> 85 |
+| Intel Xeon 6975P-C | 13.4, AVX2 | 51 -> 42 | 55 -> 44 | 68 -> 67 |
+| Intel Xeon 6975P-C | 14.3 (AVX2) | 50 -> 42 | 55 -> 45 | 68 -> 68 |
+| Intel Xeon 8573C | 13.4 | 89 -> 73 | 101 -> 77 | 117 -> 108 |
+| Intel Xeon 8573C | 14.3 (AVX2) | 64 -> 55 | 71 -> 58 | 86 -> 88 |
+| Neoverse N2 | 13.3 | 114 -> 99 | 128 -> 108 | 152 -> 138 |
+| Neoverse N2 | 14.2 | 115 -> 103 | 130 -> 112 | 156 -> 147 |
+| Neoverse V3 | 13.3 | 78 -> 71 | 91 -> 76 | 103 -> 98 |
+| Neoverse V3 | 14.2 | 77 -> 72 | 90 -> 78 | 105 -> 102 |
+
+- AVX2 is `-march=x86-64-v3`. Ubuntu's GCC 14.3 targets it by default, GCC 13.4 plain x86-64. It makes this version's batches 1.3 to 1.7 times as fast; use `-DEXCALI_EXTRA_FLAGS=-march=x86-64-v3` where the compiler's default is lower.
+- `excali_solve` is 2 to 16% faster on these machines. `excali_one` ranges from 8% faster to 3% slower.
+- With the library's own flags (`-fno-trapping-math -finline-limit=2000`) `excali_solve` is 3 to 18% faster, and `excali_one` 9% faster to 6% slower. The slower ones are all on ARM: multiple revolutions (164 -> 174 on V3, 179 -> 188 on N2) and after 90 degrees on N2 (130 -> 137).
+- `solve_case` is kept out of `excali_one` (`noinline`): inlined, GCC 13 and 14 kept more of its values on the stack, and multi-revolution solves took 195 ns against 182 on N2.
+
+A Linux container on the Apple M1 Pro gives the opposite answer for batches (92-100 -> 107-112 ns after 90 degrees, 2 to 3 times the time on macOS). No native machine shows this and its cause is unknown, so batch timings from such a container should not be used.
+
+Accuracy against quad-precision solutions on 14 sets (633,000 cases) and statuses on 17 sets and 4.4 million random cases, batch and single: every status and half flag identical, medians within 1.5% and 99th percentiles within 5% on the sets of 2,000 cases or more. The largest `zero_rev` batch error went from 872 to 1325 units of 2^-52: the exact answer to that case moves by 3326 units when every input changes by one unit in the last place.
+
+## OpenMP team only where it pays (2026-12-29)
+
+`excali_batch` entered a parallel region for every batch above 128 cases. On macOS a region of the whole team costs 22 to 76 us, so batches of 129 to about 1,500 cases ran slower than on one thread, up to 10 times at 129. A call now estimates the saving as (n - max(n/p, 64)) x 15 ns for p threads. It takes the whole team if that exceeds 25 us or the measured cost of a region, and runs a plain loop otherwise (also inside an outer parallel region). The team size is never changed. The cost is the second smallest of 19 empty regions, measured once per team size and only when a call needs it: the first regions of new threads can take 100 times as long as later ones.
+
+Apple M1 Pro (6P+2E), ns per case, 8 threads, back-to-back calls, best of several bursts. "Before" is the previous version; the current one also has the faster batch code above.
+
+| Cases in the call | one thread | before | now | before, multi-rev | now, multi-rev |
+|---:|---:|---:|---:|---:|---:|
+| 129 | 45 | 451 | 45 | 398 | 79 |
+| 300 | 44 | 215 | 41 | 228 | 74 |
+| 1,000 | 45 | 79 | 39 | 84 | 72 |
+| 3,000 | 44 | 31 | 33 | 39 | 34 |
+| 10,000 | 44 | 15 | 14 | 21 | 23 |
+| 100,000 | 44 | 9.1 | 7.2 | 13.9 | 13.0 |
+
+"One thread" is the previous version on `t_high` (zero revolutions, after 90 degrees of v); it takes 74 to 78 ns on `t_multi`, the multi-revolution set.
+
+Over `t_high` and `t_multi`, 129 to 100,000 cases and 2 to 8 threads, the time is at most 1.15 times the better of one thread and the previous version.
+
+Native Linux (GitHub runners with 4 processors, GCC 14, Intel Xeon 8370C and Neoverse V3; 2 and 4 threads, 129 to 100,000 cases): from 200 cases up, the time is 0.81 to 1.01 times the better of one thread and the previous version. At 129 cases the call usually stays on one thread where the team would be faster, by up to 1.6 times (5 us a call).
+
+The first call above 128 cases that needs the measurement takes about 1.3 to 1.7 ms on macOS, against 0.25 ms before. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
+
+Blocks are taken in chunks of up to 8 (n / (1024 p) of them), about 6% faster at 100,000 cases on macOS.

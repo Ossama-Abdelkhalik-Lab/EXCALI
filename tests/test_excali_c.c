@@ -118,6 +118,29 @@ int main(void) {
     if (!ok) { bad++; printf("antipodal plane mismatch: %d %d %d\n", sa, sb, sn); }
   }
 
+  /* The one-record entry: bit-identical to excali_solve / excali_solve_plane. */
+  for (int i = 0; i <= NC; i++) {
+    excali_record rec;
+    double a1[3], a2[3];
+    int sa, sb;
+    if (i < NC) {
+      memcpy(rec.r1, R1[i], sizeof rec.r1);
+      memcpy(rec.r2, R2[i], sizeof rec.r2);
+      rec.tof = TOF[i]; rec.mu = MU[i]; rec.direction = DIR[i]; rec.nrev = NREV[i]; rec.branch = BR[i];
+      rec.use_plane = 0;
+      excali_solve(R1[i], R2[i], TOF[i], MU[i], DIR[i], NREV[i], BR[i], a1, a2, &sa);
+    } else { /* antipodal endpoints with a transfer plane */
+      double r1[3] = {1, 0, 0}, r2[3] = {-1.5, 0, 0}, pn[3] = {0, 0, 1};
+      memcpy(rec.r1, r1, sizeof r1); memcpy(rec.r2, r2, sizeof r2); memcpy(rec.plane_normal, pn, sizeof pn);
+      rec.tof = 4; rec.mu = 1; rec.direction = 1; rec.nrev = 0; rec.branch = -1; rec.use_plane = 1;
+      excali_solve_plane(r1, r2, 4.0, 1.0, 1, 0, -1, pn, a1, a2, &sa);
+    }
+    sb = excali_solve_record(&rec);
+    int ok = sa == sb;
+    for (int k = 0; k < 3; k++) ok = ok && same(a1[k], rec.v1[k]) && same(a2[k], rec.v2[k]);
+    if (!ok) { bad++; printf("solve_record mismatch case %d: status %d vs %d\n", i, sa, sb); }
+  }
+
   /* Batches (mu = 1): C entry vs direct Fortran call, several sizes. */
   static double T1[NC], A1[NC][3], A2[NC][3], B1[NC][3], B2[NC][3];
   static int SA[NC], SB[NC], HA[NC], HB[NC];
@@ -167,6 +190,28 @@ int main(void) {
     }
     printf("batch_mu vs per-case solve: worst relative velocity difference %.2e\n", worst);
     if (worst > 1e-9) { bad++; printf("batch_mu disagrees with excali_solve beyond rounding\n"); }
+    /* excali_batch_mu scales block by block: the same bits as the mu = 1 batch
+     * scaled here, at sizes around the 64-case blocks, and for a mu /= 1 whose
+     * square root rounds to 1. */
+    int sizes[6] = {1, 63, 64, 65, 129, NC};
+    double mus[2] = {398600.4418, 1.0 + 0x1.0p-52};
+    for (int m = 0; m < 2; m++)
+      for (int q = 0; q < 6; q++) {
+        int n = sizes[q], fail = 0;
+        double root = sqrt(mus[m]), ts[NC];
+        for (int i = 0; i < NC; i++) ts[i] = tm[i] * root;
+        excali_batch_mu(n, R1, R2, tm, mus[m], DIR, NREV, BR, A1, A2, SA, HA);
+        ref_batch(n, &R1[0][0], &R2[0][0], ts, DIR, NREV, BR, &B1[0][0], &B2[0][0], SB, HB);
+        for (int i = 0; i < n; i++) {
+          fail = fail || SA[i] != SB[i] || HA[i] != HB[i];
+          for (int k = 0; k < 3; k++) {
+            int solved = SB[i] >= 0 && SB[i] <= 2;
+            fail = fail || !same(A1[i][k], solved ? B1[i][k] * root : B1[i][k]) ||
+                   !same(A2[i][k], solved ? B2[i][k] * root : B2[i][k]);
+          }
+        }
+        if (fail) { bad++; printf("batch_mu n=%d mu=%.17g differs from the scaled mu = 1 batch\n", n, mus[m]); }
+      }
     /* Invalid mu: every case -1 with NaN outputs. */
     excali_batch_mu(3, R1, R2, tm, -1.0, DIR, NREV, BR, A1, A2, SA, HA);
     for (int i = 0; i < 3; i++)

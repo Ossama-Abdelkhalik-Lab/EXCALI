@@ -16,19 +16,21 @@
 !    truncation below 1e-17 of that distance. T is never evaluated at the
 !    root, where f is infinite.
 ! 5. Velocities, each component in its form without cancellation.
-! st: 0 solved; -9 left to rectangle_block (k < st_qk0**2 on the high side, near
-! the fold sigma < st_qs0**2, infeasible, collinear, extreme units, invalid
+! st: 0 solved; 5 clearly below the minimum time (s4 < s4_none, NaN velocities);
+! -9 left to rectangle_block (k < st_qk0**2 on the high side, near the fold
+! sigma < st_qs0**2 or just below it, collinear, extreme units, invalid
 ! input, or a root farther than max_offset from the centre, which is 0.41 of
 ! the rectangle's half-width, so an accepted root always lies inside it).
 !
 ! Vectorizing under trapping math: a merge selects only stored values, so
-! candidates are computed in one loop and selected in the next.
+! candidates are computed in one loop and selected in the next; or a test is
+! stored as a 0/1 factor (one comparison each) and used in the next loop.
 ! Cubic Lagrange cells and weights at grid coordinates u (0..m-1).
 pure subroutine grid_cell(n,u,m,k,w)
 integer,intent(in)::n,m
 real(dp),intent(in)::u(nb)
 integer,intent(out)::k(nb)
-real(real32),intent(out)::w(nb,4)
+real(real32),intent(out)::w(4,nb)
 integer::l
 real(real32)::p
 do l=1,n
@@ -36,11 +38,59 @@ do l=1,n
 enddo
 do l=1,n
  p=real(u(l)-k(l),real32)
- w(l,1)=-(1._real32/6)*((p-1)*(p-2))*(p-3);w(l,2)=.5_real32*(p*(p-2))*(p-3);w(l,3)=-.5_real32*(p*(p-1))*(p-3);w(l,4)=(1._real32/6)*(p*(p-1))*(p-2)
+ w(1,l)=-(1._real32/6)*((p-1)*(p-2))*(p-3);w(2,l)=.5_real32*(p*(p-2))*(p-3);w(3,l)=-.5_real32*(p*(p-1))*(p-3);w(4,l)=(1._real32/6)*(p*(p-1))*(p-2)
 enddo
 end subroutine
-! p**(1/3) for p > 0: Halley on a bit-pattern guess, relative error 2e-5.
+! The four row values of a bicubic lookup from the cell's first element c(1): columns n1
+! apart, weights w. A dummy array with fixed offsets lets gfortran load whole columns.
+pure subroutine cell_rows(c,w,r)
+real(real32),intent(in)::c(3*st_nlow+4),w(4)
+real(real32),intent(out)::r(4)
+integer::i
+do i=1,4
+ r(i)=w(1)*c(i)+w(2)*c(st_nlow+i)+w(3)*c(2*st_nlow+i)+w(4)*c(3*st_nlow+i)
+enddo
+end subroutine
+! y = the four row values times their weights, in single precision.
+pure subroutine row_sums(n,w,r,y)
+integer,intent(in)::n
+real(real32),intent(in)::w(4,nb),r(4,nb)
+real(dp),intent(out)::y(nb)
+real(real32)::s(nb)
+integer::l
+do l=1,n
+ s(l)=(w(1,l)*r(1,l)+w(2,l)*r(2,l))+(w(3,l)*r(3,l)+w(4,l)*r(4,l))
+enddo
+do l=1,n
+ y(l)=s(l)
+enddo
+end subroutine
+! Four polynomials of degree 4 in m, coefficients n1 apart from the first one c(1).
+pure subroutine cell_poly(c,n1,m,r)
+integer,intent(in)::n1
+real(real32),intent(in)::c(4*n1+4),m
+real(real32),intent(out)::r(4)
+integer::i
+do i=1,4
+ r(i)=c(i)+m*(c(n1+i)+m*(c(2*n1+i)+m*(c(3*n1+i)+m*c(4*n1+i))))
+enddo
+end subroutine
+! p**(1/3) for p > 0: Halley on a bit-pattern guess (a third of the bits as an integer),
+! relative error 2e-5. The integer passes through the significand of 2**52+i, because
+! x86 before AVX-512 has no vector instruction between 64-bit integers and reals.
 elemental real(dp) function cbrt_start(p) result(y)
+real(dp),intent(in)::p
+real(dp)::z
+if(ieee64)then
+ y=(transfer(ior(shiftr(transfer(p,0_int64),12),bits52),z)-two52)*(1._dp/3)+two52
+ y=transfer(shiftl(transfer(y,0_int64),12)+3071306045661749710_int64,p)
+ z=y*y*y;y=y*(z+2*p)/(2*z+p)
+else
+ y=cbrt_c(p)
+endif
+end function
+! The same for single solves, with a plain conversion: 1 to 3% faster there.
+elemental real(dp) function cbrt_one(p) result(y)
 real(dp),intent(in)::p
 real(dp)::z
 if(ieee64)then
@@ -55,7 +105,7 @@ integer,intent(in)::n,dir(n),nr(n),br(n)
 real(dp),intent(in)::r1(3,n),r2(3,n),tof(n)
 real(dp),intent(out)::v1(3,n),v2(3,n)
 integer,intent(out)::st(n),hf(n)
-real(dp),dimension(nb)::ds,ir1,ir2,cx,cy,cz,cc,pp,qq,a2,b2,as,sg,dr,rr,isr,tn,bn,k2,sd,nn,e1x,e1y,e1z,e2x,e2y,e2z,wsel,c1,c2,dxx,dyy,dzz,fgw,q1v,q2v,wz1,wz2,rn1,rn2,mbn,mbr,mcm,mvs,p2v,p1,p2,ga1,ga2,ga3,gb1,gb2,gb3
+real(dp),dimension(nb)::ds,ir1,ir2,cx,cy,cz,cc,pp,qq,a2,b2,as,sg,dr,rr,isr,tn,bn,k2,sd,nn,e1x,e1y,e1z,e2x,e2y,e2z,wsel,c1,c2,dxx,dyy,dzz,fgw,wz1,wz2,rn1,rn2,mbn,mbr,mcm,mvs,p2v,p1,p2,ga1,ga2,ga3,gb1,gb2,gb3
 real(dp),dimension(nb)::u1,u2,hw,u,cv,sv2,x1a,x1b,x2a,x2b,k1,kk2
 real(dp),dimension(nb)::b,a,t,x,y0,mc,sgn,rb,iy,co,s22,dd,cf,yc,tc,kc,mu,pm
 integer,dimension(nb)::il,im,ih,ia
@@ -63,7 +113,7 @@ integer(int64)::ix,ie
 integer::nl,na,nm,nh,i,j,l,k,h,ii
 real(dp),dimension(nb,2)::ef,ed,es,ga,gb,gc
 real(dp)::n1,n2,d,dx,dy,dz,ex,ey,ez,p,q,r,z,w,y,sh,ch,sn,cn,f,f1,f2,f3,y1,y2,g,g1,g2,g3,e,is,iq,q1,q2,cs,sig,span,hl,i1,d1
-real(real32)::wk(4),wt(4),r4(4),m1,wa(nb,4),wb(nb,4)
+real(real32)::m1,wa(4,nb),wb(4,nb),r4(4,nb),r5(4,nb)
 integer::ka(nb),kb(nb)
 ! 1. Geometry: r1 x r2 from r2 without its part along r1; A**2 = N+D and
 !    N-D without cancellation; k2 = 1-|b| = c**2/(R*(R+sqrt2*A)).
@@ -73,10 +123,10 @@ do i=1,n
  d=r1(1,i)*r2(1,i)+r1(2,i)*r2(2,i)+r1(3,i)*r2(3,i)
  dx=r2(1,i)-r1(1,i);dy=r2(2,i)-r1(2,i);dz=r2(3,i)-r1(3,i)
  p=d/(n1*n1);ex=r2(1,i)-p*r1(1,i);ey=r2(2,i)-p*r1(2,i);ez=r2(3,i)-p*r1(3,i)
- e1x(i)=ex;e1y(i)=ey;e1z(i)=ez
- q=d/(n2*n2);e2x(i)=q*r2(1,i)-r1(1,i);e2y(i)=q*r2(2,i)-r1(2,i);e2z(i)=q*r2(3,i)-r1(3,i)
  cx(i)=r1(2,i)*ez-r1(3,i)*ey;cy(i)=r1(3,i)*ex-r1(1,i)*ez;cz(i)=r1(1,i)*ey-r1(2,i)*ex
  cc(i)=cx(i)*cx(i)+cy(i)*cy(i)+cz(i)*cz(i)
+ e1x(i)=ex;e1y(i)=ey;e1z(i)=ez
+ q=d/(n2*n2);e2x(i)=q*r2(1,i)-r1(1,i);e2y(i)=q*r2(2,i)-r1(2,i);e2z(i)=q*r2(3,i)-r1(3,i)
  nn(i)=n1*n2;pp(i)=nn(i)+abs(d);qq(i)=cc(i)/pp(i);sg(i)=d
  rr(i)=n1+n2;dxx(i)=dx;dyy(i)=dy;dzz(i)=dz;sd(i)=dx*dx+dy*dy+dz*dz
  dr(i)=(dx*(r1(1,i)+r2(1,i))+dy*(r1(2,i)+r2(2,i))+dz*(r1(3,i)+r2(3,i)))
@@ -91,27 +141,33 @@ do i=1,n
  isr(i)=z;tn(i)=tof(i)/(rr(i)*z);dr(i)=dr(i)/rr(i)
 enddo
 ! 2. Lists: low side (v < pi/2, parabola, hyperbolas), high side, multi-rev
-nl=0;na=0;nm=0;nh=0
+do i=1,n                                                   ! every test as a 0/1 factor
+ z=nr(i);w=br(i);p=nn(i)*nn(i)
+ x(i)=merge(1._dp,0._dp,rr(i)>1e-50_dp);y0(i)=merge(1._dp,0._dp,rr(i)<1e50_dp);mc(i)=merge(1._dp,0._dp,tn(i)>1e-30_dp)
+ yc(i)=merge(1._dp,0._dp,tn(i)<1e30_dp);co(i)=merge(1._dp,0._dp,cc(i)>6e-29_dp*p);s22(i)=merge(1._dp,0._dp,ds(i)*ds(i)==1)
+ cf(i)=merge(1._dp,0._dp,k2(i)>st_qk0**4);dd(i)=merge(1._dp,0._dp,tn(i)<pi/(2*sqrt2)+bn(i)*rsqrt2)
+ rb(i)=merge(1._dp,0._dp,z==0);iy(i)=merge(1._dp,0._dp,w*w==1);hw(i)=merge(1._dp,0._dp,cc(i)<1e-8_dp*p)
+ u(i)=1;cv(i)=0;sv2(i)=1;fgw(i)=0
+enddo
 do i=1,n
- st(i)=-9;hf(i)=0;fgw(i)=0;u(i)=1;cv(i)=0;sv2(i)=1
- if(.not.(rr(i)>1e-50_dp.and.rr(i)<1e50_dp.and.tn(i)>1e-30_dp.and.tn(i)<1e30_dp.and.cc(i)>6e-29_dp*nn(i)**2.and.abs(dir(i))==1))cycle
- if(nr(i)==0)then
-  if(tn(i)<pi/(2*sqrt2)+bn(i)*rsqrt2)then
-   nl=nl+1;il(nl)=i
-  elseif(k2(i)>st_qk0**4)then
-   na=na+1;ia(na)=i
-  else
-   cycle
-  endif
- elseif(nr(i)>0.and.abs(br(i))==1.and.k2(i)>st_qk0**4)then
-  nm=nm+1;im(nm)=i
- endif
- if(cc(i)<1e-8_dp*nn(i)**2)hf(i)=1
+ kc(i)=merge(1._dp,0._dp,nr(i)>0)
+enddo
+do i=1,n                                                   ! 1 low, 2 high, 3 multi-rev, 0 not taken here
+ u1(i)=((x(i)*y0(i))*(mc(i)*yc(i)))*(co(i)*s22(i))*(rb(i)*(dd(i)+2*((1-dd(i))*cf(i)))+3*((kc(i)*iy(i))*cf(i)));u2(i)=hw(i)
+enddo
+nl=0;na=0;nm=0
+do i=1,n
+ k=int(u1(i));st(i)=-9;hf(i)=min(k,1)*int(u2(i))
+ il(nl+1)=i;ia(na+1)=i;im(nm+1)=i
+ nl=nl+merge(1,0,k==1);na=na+merge(1,0,k==2);nm=nm+merge(1,0,k==3)
 enddo
 ! 3. Low side: C = cos v (cosh w) by a closed form exact at y = 0 times a table
 if(nl>0)then
 do l=1,nl
- i=il(l);b(l)=bn(i);t(l)=tn(i);y0(l)=merge(k2(i),2-k2(i),bn(i)>0);kc(l)=k2(i)
+ i=il(l);b(l)=bn(i);t(l)=tn(i);kc(l)=k2(i);x(l)=2-k2(i)
+enddo
+do l=1,nl
+ y0(l)=merge(kc(l),x(l),b(l)>0)
 enddo
 do l=1,nl
  q=sqrt(b(l)*b(l)+8*t(l)*t(l));x(l)=q-b(l);yc(l)=b(l)+q;rb(l)=4*t(l)*t(l)
@@ -129,12 +185,9 @@ enddo
 call grid_cell(nl,kc,st_nlow,ka,wa);call grid_cell(nl,tc,st_nlow,kb,wb)
 do l=1,nl
  h=merge(1,2,b(l)>0)
- k=ka(l);j=kb(l);wk=wa(l,:);wt=wb(l,:)
- do ii=1,4
-  r4(ii)=wk(1)*st_low(j+ii,k+1,h)+wk(2)*st_low(j+ii,k+2,h)+wk(3)*st_low(j+ii,k+3,h)+wk(4)*st_low(j+ii,k+4,h)
- enddo
- tc(l)=(wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4))
+ call cell_rows(st_low(kb(l)+1,ka(l)+1,h),wa(1,l),r4(1,l))
 enddo
+call row_sums(nl,wb,r4,tc)
 nh=0;k=0                                                ! split (branch-free): |G| moderate / w > ~1
 do l=1,nl
  z=cf(l)*(1+tc(l)*yc(l));i=il(l);p=b(l);q=t(l);r=y0(l);h=merge(1,0,z>1.6_dp)
@@ -178,12 +231,13 @@ do l=1,nl
 enddo
 do l=1,nl
  iy(l)=merge(iy(l),x(l),b(l)*(2*co(l)-1)>1)
+ tc(l)=max(merge(1._dp,0._dp,b(l)*(2*co(l)-1)>1),merge(1._dp,0._dp,b(l)>0)*merge(1._dp,0._dp,abs(co(l)-1)<.05_dp))
 enddo
 do l=1,nl
  i=il(l)
- if(abs(dd(l))<=max_offset*rb(l))st(i)=0
+ st(i)=merge(0,-9,abs(dd(l))<=max_offset*rb(l))
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
- if(b(l)*(2*co(l)-1)>1.or.(b(l)>0.and.abs(co(l)-1)<.05_dp))fgw(i)=1
+ fgw(i)=tc(l)
 enddo
 ! 3H. C > 1.6: F by a logarithm, its derivatives in G by the ODE
 do l=1,nh
@@ -199,7 +253,7 @@ enddo
 if(ieee64)then
 do l=1,nh
  ix=transfer(u1(l),0_int64)-4604544271217802189_int64;ie=shiftr(ix,52)
- x(l)=real(ie,dp);tc(l)=transfer(ix-shiftl(ie,52)+4604544271217802189_int64,z)
+ x(l)=transfer(ior(ie,bits52),z)-two52;tc(l)=transfer(ix-shiftl(ie,52)+4604544271217802189_int64,z)
 enddo
 else
 do l=1,nh
@@ -238,18 +292,19 @@ do l=1,nh
 enddo
 do l=1,nh
  iy(l)=merge(iy(l),x(l),b(l)*(2*co(l)-1)>1)
+ tc(l)=merge(1._dp,0._dp,b(l)*(2*co(l)-1)>1)
 enddo
 do l=1,nh
  i=ih(l)
- if(abs(dd(l))<=max_offset*rb(l))st(i)=0
+ st(i)=merge(0,-9,abs(dd(l))<=max_offset*rb(l))
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
- if(b(l)*(2*co(l)-1)>1)fgw(i)=1
+ fgw(i)=tc(l)
 enddo
 endif
 ! 4. High side and multiple revolutions: x = distance of v from its pole
 !    (sgn=+1: 0, -1: pi), F = (mc+sgn*(x-sin x cos x))/(sqrt2 sin(x)**3)
 do l=1,na
- i=ia(l);kc(l)=k2(i);t(l)=tn(i);b(l)=bn(i)
+ i=ia(l);kc(l)=k2(i);t(l)=tn(i);b(l)=bn(i);s22(l)=k2(i);yc(l)=2-k2(i)
 enddo
 do l=1,na
  p=pi/(2*sqrt2)+b(l)*rsqrt2
@@ -258,12 +313,14 @@ enddo
 call grid_cell(na,kc,st_nhigh,ka,wa);call grid_cell(na,tc,st_nhigh,kb,wb)
 do l=1,na
  h=merge(1,2,b(l)>0)
- k=ka(l);j=kb(l);wk=wa(l,:);wt=wb(l,:)
- do ii=1,4
-  r4(ii)=wk(1)*st_high(j+ii,k+1,h)+wk(2)*st_high(j+ii,k+2,h)+wk(3)*st_high(j+ii,k+3,h)+wk(4)*st_high(j+ii,k+4,h)
- enddo
- x(l)=((wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4)))*rb(l)
- rb(l)=x(l);mc(l)=pi;sgn(l)=-1;y0(l)=merge(2-k2(ia(l)),k2(ia(l)),b(l)>0);b(l)=-b(l)
+ call cell_rows(st_high(kb(l)+1,ka(l)+1,h),wa(1,l),r4(1,l))
+enddo
+call row_sums(na,wb,r4,x)
+do l=1,na
+ x(l)=x(l)*rb(l);rb(l)=x(l);mc(l)=pi;sgn(l)=-1;y0(l)=merge(yc(l),s22(l),b(l)>0)
+enddo
+do l=1,na
+ b(l)=-b(l)
 enddo
 if(nm>0)then
 do l=1,nm
@@ -279,21 +336,19 @@ do l=1,nm
 enddo
 call grid_cell(nm,x1b,st_nmin,ka,wa)
 do l=1,nm
- h=merge(1,2,mbn(l)>0);k=ka(l);wk=wa(l,:);m1=real(mu(l),real32)
- do ii=1,4
-  r4(ii)=st_min(k+ii,1,1,h)+m1*(st_min(k+ii,2,1,h)+m1*(st_min(k+ii,3,1,h)+m1*(st_min(k+ii,4,1,h)+m1*st_min(k+ii,5,1,h))))
- enddo
- mcm(l)=(real(wk(1),dp)*r4(1)+real(wk(2),dp)*r4(2))+(real(wk(3),dp)*r4(3)+real(wk(4),dp)*r4(4))
- do ii=1,4
-  r4(ii)=st_min(k+ii,1,2,h)+m1*(st_min(k+ii,2,2,h)+m1*(st_min(k+ii,3,2,h)+m1*(st_min(k+ii,4,2,h)+m1*st_min(k+ii,5,2,h))))
- enddo
- mvs(l)=(wk(1)*r4(1)+wk(2)*r4(2))+(wk(3)*r4(3)+wk(4)*r4(4))
+ h=merge(1,2,mbn(l)>0);m1=real(mu(l),real32)
+ call cell_poly(st_min(ka(l)+1,1,1,h),st_nmin,m1,r4(1,l));call cell_poly(st_min(ka(l)+1,1,2,h),st_nmin,m1,r5(1,l))
 enddo
+do l=1,nm
+ mcm(l)=(real(wa(1,l),dp)*r4(1,l)+real(wa(2,l),dp)*r4(2,l))+(real(wa(3,l),dp)*r4(3,l)+real(wa(4,l),dp)*r4(4,l))
+enddo
+call row_sums(nm,wa,r5,mvs)
 do l=1,nm
  tc(l)=mcm(l)*tc(l);x1a(l)=1-tc(l)
 enddo
 k=0                                                        ! keep the feasible cases off the fold
 do l=1,nm
+ i=im(l);st(i)=merge(5,-9,x1a(l)<s4_none.and.cc(i)>1e-26_dp*nn(i)**2)
  j=k+1;im(j)=im(l);pm(j)=pm(l);mu(j)=mu(l);mbn(j)=mbn(l);mbr(j)=mbr(l);k1(j)=k1(l);kc(j)=kc(l);tc(j)=tc(l);x1a(j)=x1a(l);mcm(j)=mcm(l);mvs(j)=mvs(l)
  k=k+merge(1,0,x1a(l)>st_qs0**4*1.0001_dp)
 enddo
@@ -310,15 +365,15 @@ enddo
 call grid_cell(nm,kc,st_nk,ka,wa);call grid_cell(nm,x1b,st_nsig,kb,wb)
 do l=1,nm
  h=merge(1,3,mbn(l)>0)+merge(1,0,mbr(l)>0)
- k=ka(l);j=kb(l);wk=wa(l,:);wt=wb(l,:);m1=real(mu(l),real32)
+ k=ka(l);j=kb(l);m1=real(mu(l),real32)
  do ii=1,4                                        ! written out: gfortran vectorizes this form only
-  r4(ii)=wk(1)*(st_mrev(j+ii,1,k+1,h)+m1*(st_mrev(j+ii,2,k+1,h)+m1*(st_mrev(j+ii,3,k+1,h)+m1*(st_mrev(j+ii,4,k+1,h)+m1*st_mrev(j+ii,5,k+1,h))))) &
-   +wk(2)*(st_mrev(j+ii,1,k+2,h)+m1*(st_mrev(j+ii,2,k+2,h)+m1*(st_mrev(j+ii,3,k+2,h)+m1*(st_mrev(j+ii,4,k+2,h)+m1*st_mrev(j+ii,5,k+2,h))))) &
-   +wk(3)*(st_mrev(j+ii,1,k+3,h)+m1*(st_mrev(j+ii,2,k+3,h)+m1*(st_mrev(j+ii,3,k+3,h)+m1*(st_mrev(j+ii,4,k+3,h)+m1*st_mrev(j+ii,5,k+3,h))))) &
-   +wk(4)*(st_mrev(j+ii,1,k+4,h)+m1*(st_mrev(j+ii,2,k+4,h)+m1*(st_mrev(j+ii,3,k+4,h)+m1*(st_mrev(j+ii,4,k+4,h)+m1*st_mrev(j+ii,5,k+4,h)))))
+  r4(ii,l)=wa(1,l)*(st_mrev(j+ii,1,k+1,h)+m1*(st_mrev(j+ii,2,k+1,h)+m1*(st_mrev(j+ii,3,k+1,h)+m1*(st_mrev(j+ii,4,k+1,h)+m1*st_mrev(j+ii,5,k+1,h))))) &
+   +wa(2,l)*(st_mrev(j+ii,1,k+2,h)+m1*(st_mrev(j+ii,2,k+2,h)+m1*(st_mrev(j+ii,3,k+2,h)+m1*(st_mrev(j+ii,4,k+2,h)+m1*st_mrev(j+ii,5,k+2,h))))) &
+   +wa(3,l)*(st_mrev(j+ii,1,k+3,h)+m1*(st_mrev(j+ii,2,k+3,h)+m1*(st_mrev(j+ii,3,k+3,h)+m1*(st_mrev(j+ii,4,k+3,h)+m1*st_mrev(j+ii,5,k+3,h))))) &
+   +wa(4,l)*(st_mrev(j+ii,1,k+4,h)+m1*(st_mrev(j+ii,2,k+4,h)+m1*(st_mrev(j+ii,3,k+4,h)+m1*(st_mrev(j+ii,4,k+4,h)+m1*st_mrev(j+ii,5,k+4,h)))))
  enddo
- p2v(l)=(wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4))
 enddo
+call row_sums(nm,wb,r4,p2v)
 do l=1,nm                                                  ! k2 itself, not 1-(1-k2)
  gb3(l)=merge(k1(l),x2a(l),gb1(l)>0);x2a(l)=merge(x2a(l),k1(l),gb1(l)>0)
 enddo
@@ -371,56 +426,39 @@ do l=1,na
 enddo
 do l=1,na
  i=ia(l)
- if(abs(dd(l))<=max_offset*rb(l))st(i)=0
+ st(i)=merge(0,-9,abs(dd(l))<=max_offset*rb(l))
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
 enddo
 ! 5. Velocities: v1 = [(A/r1-sqrt2 C) r1/|r1| + r1xr2xr1/(A r1**2)]/sqrt(y), the radial
-!    term without cancellation when A and C share their sign
+!    term without cancellation when A and C share their sign; Lagrange's
+!    v1 = (r2-r1+(y/r1) r1)/(A sqrt(y)) for near-parabolic transfers and wherever
+!    its two terms do not cancel. The choices are 0/1 factors, stored first.
 do i=1,n
- u(i)=merge(u(i),1._dp,st(i)==0);cv(i)=merge(cv(i),0._dp,st(i)==0)
+ p=sqrt2*cv(i);q=rr(i)*u(i)
+ x1a(i)=merge(1._dp,0._dp,as(i)*cv(i)>0);k1(i)=merge(1._dp,0._dp,abs(as(i)*ir1(i)+p)>.5_dp);kk2(i)=merge(1._dp,0._dp,abs(as(i)*ir2(i)+p)>.5_dp)
+ wsel(i)=merge(1._dp,0._dp,cc(i)>.25_dp*(nn(i)*nn(i)))
+ c1(i)=merge(1._dp,0._dp,a2(i)>.18_dp*nn(i));c2(i)=merge(1._dp,0._dp,a2(i)>1.5_dp*nn(i))          ! theta < 60 deg
+ wz1(i)=merge(1._dp,0._dp,abs(dr(i)+q)>.5_dp*abs(dr(i)));wz2(i)=merge(1._dp,0._dp,abs(dr(i)-q)>.5_dp*abs(dr(i)))
 enddo
 do i=1,n
- p=sqrt2*cv(i);q=as(i)/rn1(i);r=as(i)/rn2(i);z=ir1(i)*ir2(i)
- x1a(i)=q-p;x2a(i)=r-p
- y=z*a2(i);w=2*sv2(i)-z*b2(i)
- x1b(i)=(w+dr(i)*ir1(i)*y)/(q+p);x2b(i)=(w-dr(i)*ir2(i)*y)/(r+p)
- k1(i)=abs(q+p);kk2(i)=abs(r+p);x(i)=as(i)*cv(i)
+ e=max(fgw(i)*c1(i),c2(i)*(wz1(i)*wz2(i)));g=1-e                ! 1: Lagrange, 0: radial and transverse
+ p=sqrt2*cv(i);q=as(i)*ir1(i);r=as(i)*ir2(i);z=ir1(i)*ir2(i);y=z*a2(i)*dr(i);w=2*sv2(i)-z*b2(i)
+ f=x1a(i)*k1(i);f1=(f*(w+ir1(i)*y)+(1-f)*(q-p))/(f*(q+p)+(1-f))
+ f=x1a(i)*kk2(i);f2=(f*(w-ir2(i)*y)+(1-f)*(r-p))/(f*(r+p)+(1-f))
+ q=rr(i)*u(i);z=1/sqrt(q);y=z/as(i);q=q*y
+ p1(i)=(g*(z*f1)+e*q)/rn1(i);p2(i)=-(g*(z*f2)+e*q)/rn2(i)
+ c1(i)=e*y;ga1(i)=g*y*(1-wsel(i))*(ir1(i)*ir1(i));gb1(i)=g*y*(1-wsel(i))*(ir2(i)*ir2(i));gb2(i)=g*y*wsel(i)
 enddo
 do i=1,n
- x1b(i)=merge(x1b(i),x1a(i),x(i)>0);x2b(i)=merge(x2b(i),x2a(i),x(i)>0)
+ q=c1(i);p=ga1(i);r=gb1(i);w=gb2(i)
+ v1(1,i)=p1(i)*r1(1,i)+((q*dxx(i)+w*e1x(i))+p*(cy(i)*r1(3,i)-cz(i)*r1(2,i)));v1(2,i)=p1(i)*r1(2,i)+((q*dyy(i)+w*e1y(i))+p*(cz(i)*r1(1,i)-cx(i)*r1(3,i)))
+ v1(3,i)=p1(i)*r1(3,i)+((q*dzz(i)+w*e1z(i))+p*(cx(i)*r1(2,i)-cy(i)*r1(1,i)))
+ v2(1,i)=p2(i)*r2(1,i)+((q*dxx(i)+w*e2x(i))+r*(cy(i)*r2(3,i)-cz(i)*r2(2,i)));v2(2,i)=p2(i)*r2(2,i)+((q*dyy(i)+w*e2y(i))+r*(cz(i)*r2(1,i)-cx(i)*r2(3,i)))
+ v2(3,i)=p2(i)*r2(3,i)+((q*dzz(i)+w*e2z(i))+r*(cx(i)*r2(2,i)-cy(i)*r2(1,i)))
 enddo
 do i=1,n
- x1b(i)=merge(x1b(i),x1a(i),k1(i)>.5_dp);x2b(i)=merge(x2b(i),x2a(i),kk2(i)>.5_dp)
-enddo
-do i=1,n
- z=1/sqrt(rr(i)*u(i));p1(i)=z*(x1b(i)/rn1(i));p2(i)=-z*(x2b(i)/rn2(i))
- y=z/as(i);c1(i)=y;p=y*ir1(i)*ir1(i);q=y*ir2(i)*ir2(i)
- ga1(i)=p*(cy(i)*r1(3,i)-cz(i)*r1(2,i));ga2(i)=p*(cz(i)*r1(1,i)-cx(i)*r1(3,i));ga3(i)=p*(cx(i)*r1(2,i)-cy(i)*r1(1,i))
- gb1(i)=q*(cy(i)*r2(3,i)-cz(i)*r2(2,i));gb2(i)=q*(cz(i)*r2(1,i)-cx(i)*r2(3,i));gb3(i)=q*(cx(i)*r2(2,i)-cy(i)*r2(1,i))
- e1x(i)=y*e1x(i);e1y(i)=y*e1y(i);e1z(i)=y*e1z(i);e2x(i)=y*e2x(i);e2y(i)=y*e2y(i);e2z(i)=y*e2z(i)
- wsel(i)=cc(i)-.25_dp*(nn(i)*nn(i))
- ! Lagrange f,g: v1 = (r2-r1+(y/r1) r1)/(A sqrt(y)), exact differences
- q=rr(i)*u(i)*y;q1v(i)=q/rn1(i);q2v(i)=-q/rn2(i)
- dxx(i)=y*dxx(i);dyy(i)=y*dyy(i);dzz(i)=y*dzz(i);c2(i)=a2(i)-.18_dp*nn(i);x(i)=a2(i)-1.5_dp*nn(i)          ! theta < 60 deg
- q=rr(i)*u(i);p=dr(i);wz1(i)=abs(p+q)-.5_dp*abs(p);wz2(i)=abs(p-q)-.5_dp*abs(p)
-enddo
-do i=1,n
- ga1(i)=merge(e1x(i),ga1(i),wsel(i)>0);ga2(i)=merge(e1y(i),ga2(i),wsel(i)>0);ga3(i)=merge(e1z(i),ga3(i),wsel(i)>0)
- gb1(i)=merge(e2x(i),gb1(i),wsel(i)>0);gb2(i)=merge(e2y(i),gb2(i),wsel(i)>0);gb3(i)=merge(e2z(i),gb3(i),wsel(i)>0)
-enddo
-do i=1,n
- wz1(i)=merge(1._dp,0._dp,wz1(i)>0);wz2(i)=merge(1._dp,0._dp,wz2(i)>0)
-enddo
-do i=1,n
- c2(i)=max(c2(i)*fgw(i),x(i)*(wz1(i)*wz2(i)))
-enddo
-do i=1,n
- p1(i)=merge(q1v(i),p1(i),c2(i)>0);p2(i)=merge(q2v(i),p2(i),c2(i)>0)
- ga1(i)=merge(dxx(i),ga1(i),c2(i)>0);ga2(i)=merge(dyy(i),ga2(i),c2(i)>0);ga3(i)=merge(dzz(i),ga3(i),c2(i)>0)
- gb1(i)=merge(dxx(i),gb1(i),c2(i)>0);gb2(i)=merge(dyy(i),gb2(i),c2(i)>0);gb3(i)=merge(dzz(i),gb3(i),c2(i)>0)
-enddo
-do i=1,n
- v1(1,i)=p1(i)*r1(1,i)+ga1(i);v1(2,i)=p1(i)*r1(2,i)+ga2(i);v1(3,i)=p1(i)*r1(3,i)+ga3(i)
- v2(1,i)=p2(i)*r2(1,i)+gb1(i);v2(2,i)=p2(i)*r2(2,i)+gb2(i);v2(3,i)=p2(i)*r2(3,i)+gb3(i)
+ if(st(i)==5)then
+  v1(:,i)=ieee_value(0._dp,ieee_quiet_nan);v2(:,i)=v1(:,i)
+ endif
 enddo
 end subroutine

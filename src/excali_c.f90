@@ -13,6 +13,16 @@ module excali_c
    ! default integer kind (true for gfortran); this fails to compile otherwise.
    integer,parameter::int_kind_check(merge(1,-1,c_int==kind(0)))=0
    public :: excali_solve_c, excali_solve_plane_c, excali_batch_c, excali_batch_mu_c, excali_c_data_address
+   public :: excali_record, excali_solve_record_c
+
+   ! One case's arguments and results in one block (excali_record in excali.h),
+   ! so that a caller with costly argument passing (python/excali.py) passes
+   ! one pointer.
+   type,bind(C)::excali_record
+      real(c_double)::r1(3),r2(3),tof,mu
+      integer(c_int)::direction,nrev,branch,use_plane
+      real(c_double)::plane_normal(3),v1(3),v2(3)
+   end type
 
 contains
 
@@ -43,6 +53,20 @@ contains
       status=int(s,c_int)
    end subroutine
 
+   ! As excali_solve (use_plane = 0) or excali_solve_plane, on one record;
+   ! returns the status.
+   integer(c_int) function excali_solve_record_c(rec) bind(C,name='excali_solve_record')
+      type(excali_record),intent(inout)::rec
+      integer::s
+      if(rec%use_plane==0)then
+         call excali_solve(rec%r1,rec%r2,rec%tof,rec%mu,int(rec%direction),int(rec%nrev),int(rec%branch),rec%v1,rec%v2,s)
+      else
+         call excali_solve(rec%r1,rec%r2,rec%tof,rec%mu,int(rec%direction),int(rec%nrev),int(rec%branch),rec%v1,rec%v2,s, &
+            rec%plane_normal)
+      endif
+      excali_solve_record_c=int(s,c_int)
+   end function
+
    ! n normalized cases (mu = 1, any distance unit consistent with tof):
    ! the Fortran excali_batch. half(i) is the geometry flag (-1/0/1).
    subroutine excali_batch_c(n,r1,r2,tof,direction,nrev,branch,v1,v2,status,half) bind(C,name='excali_batch')
@@ -57,10 +81,9 @@ contains
       call excali_batch(int(n),r1,r2,tof,direction,v1,v2,status,half,nrev,branch)
    end subroutine
 
-   ! n cases with one gravitational parameter mu: time is rescaled by
-   ! sqrt(mu) (a temporary copy of tof) and velocities by sqrt(mu) in place;
-   ! mu = 1 calls excali_batch directly. Results agree with per-case
-   ! excali_solve to rounding (statuses identical).
+   ! n cases with one gravitational parameter mu: excali_batch multiplies the
+   ! times and the solved velocities by sqrt(mu), block by block in its threads.
+   ! Results agree with per-case excali_solve to rounding (statuses identical).
    subroutine excali_batch_mu_c(n,r1,r2,tof,mu,direction,nrev,branch,v1,v2,status,half) bind(C,name='excali_batch_mu')
       integer(c_int),value,intent(in)::n
       real(c_double),value,intent(in)::mu
@@ -68,9 +91,6 @@ contains
       integer(c_int),intent(in)::direction(*),nrev(*),branch(*)
       real(c_double),intent(out)::v1(3,*),v2(3,*)
       integer(c_int),intent(out)::status(*),half(*)
-      real(c_double),allocatable::tt(:)
-      real(c_double)::sm
-      integer::i
       if(n<=0)return
       if(.not.(mu>0.and.mu<huge(mu)))then
          ! Invalid mu: every case is invalid input, outputs NaN.
@@ -78,19 +98,7 @@ contains
          status(1:n)=-1;half(1:n)=0
          return
       endif
-      if(mu==1)then
-         call excali_batch_c(n,r1,r2,tof,direction,nrev,branch,v1,v2,status,half)
-         return
-      endif
-      sm=sqrt(mu)
-      allocate(tt(n))
-      tt=tof(1:n)*sm
-      call excali_batch(int(n),r1,r2,tt,direction,v1,v2,status,half,nrev,branch)
-      do i=1,n
-         if(status(i)>=0.and.status(i)<=2)then
-            v1(:,i)=v1(:,i)*sm;v2(:,i)=v2(:,i)*sm
-         endif
-      enddo
+      call excali_batch(int(n),r1,r2,tof,direction,v1,v2,status,half,nrev,branch,sqrt(mu))
    end subroutine
 
    ! Diagnostic: the address Fortran sees for x (used by the tests to check

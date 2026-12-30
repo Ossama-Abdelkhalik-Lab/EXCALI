@@ -10,6 +10,7 @@ module excali_solver
    use iso_fortran_env, only: real32, real64, int64
    use ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
    use iso_c_binding, only: c_double
+   !$ use omp_lib
    implicit none
    private
    public :: excali_one, excali_solve, excali_batch
@@ -75,6 +76,13 @@ module excali_solver
    ! solve_block, solve_case: the rectangle's half-width and the largest accepted
    ! root distance from its centre, over the distance to the next singularity.
    real(dp),parameter :: rect_width=.5_dp**9,max_offset=8e-4_dp
+   ! solve_block, solve_case: s4 = 1-(t_min/t)**(1/3), t_min from st_min, below
+   ! this is infeasible (status 5): t is 0.003% or more below the table's t_min,
+   ! whose own error is at most 2.5e-6 in s4 (7.5e-6 in time).
+   real(dp),parameter :: s4_none=-1e-5_dp
+   ! 2**52 and its bit pattern: 2**52+i holds an integer 0 <= i < 2**52 in its low bits.
+   real(dp),parameter :: two52=4503599627370496._dp
+   integer(int64),parameter :: bits52=4841369599423283200_int64
    ! Transfer frame normalized by the larger radius (see geometry).
    type :: frame
       real(dp) :: scale,rn1,rn2,e1(3),e2(3),t1v(3),t2v(3),cs,ss,s1,s2,p,q,a,b,y0,yend,ypi,t
@@ -99,20 +107,33 @@ contains
       real(dp),intent(out)::v1(3),v2(3)
       integer,intent(out)::status
       real(dp),optional,intent(in)::plane_normal(3)
-      real(dp)::sc,tt,vscale
+      ! Squared radii, mu and tof inside these bounds cannot overflow or
+      ! underflow below; NaN and infinities fail the tests.
+      real(dp),parameter::big=1e100_dp,small=1e-100_dp
+      real(dp)::a1(3),a2(3),q1,q2,u,sc,tt,vscale
       integer::half
-      v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
-      if(.not.all(ieee_is_finite(r1)).or..not.all(ieee_is_finite(r2)))return
-      if(.not.ieee_is_finite(mu).or..not.ieee_is_finite(tof).or.mu<=0.or.tof<=0)return
-      sc=max(norm2(r1),norm2(r2));if(sc<=0.or..not.ieee_is_finite(sc))return
-      vscale=sqrt(mu/sc);tt=tof*vscale/sc
-      if(.not.(vscale>tiny(sc).and.vscale<huge(sc)).or..not.(tt>tiny(sc).and.tt<huge(sc)))then
-         ! Extreme units: scale through logarithms.
-         tt=exp(log(tof)+.5_dp*log(mu)-1.5_dp*log(sc))
-         vscale=exp(.5_dp*(log(mu)-log(sc)))
+      q1=r1(1)*r1(1)+r1(2)*r1(2)+r1(3)*r1(3);q2=r2(1)*r2(1)+r2(2)*r2(2)+r2(3)*r2(3)
+      if(q1<big**2.and.q2<big**2.and.max(q1,q2)>small**2.and.mu>small.and.mu<big.and.tof>small.and.tof<big)then
+         ! Usual magnitudes: the length unit is the power of two at or below
+         ! the larger radius, so the positions scale exactly.
+         u=pow2m(shifta(-kexp(max(q1,q2)),1))
+         vscale=sqrt(mu*u);tt=tof*vscale*u
+         a1=r1*u;a2=r2*u
+      else
+         v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
+         if(.not.all(ieee_is_finite(r1)).or..not.all(ieee_is_finite(r2)))return
+         if(.not.ieee_is_finite(mu).or..not.ieee_is_finite(tof).or.mu<=0.or.tof<=0)return
+         sc=max(norm2(r1),norm2(r2));if(sc<=0.or..not.ieee_is_finite(sc))return
+         vscale=sqrt(mu/sc);tt=tof*vscale/sc
+         if(.not.(vscale>tiny(sc).and.vscale<huge(sc)).or..not.(tt>tiny(sc).and.tt<huge(sc)))then
+            ! Extreme units: scale through logarithms.
+            tt=exp(log(tof)+.5_dp*log(mu)-1.5_dp*log(sc))
+            vscale=exp(.5_dp*(log(mu)-log(sc)))
+         endif
+         if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)return
+         a1=r1/sc;a2=r2/sc
       endif
-      if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)return
-      call excali_one(r1/sc,r2/sc,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
+      call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
       if(status>=0.and.status<=2)then
          v1=v1*vscale;v2=v2*vscale
       endif
@@ -135,7 +156,7 @@ contains
    if(present(branch))br=branch
    if(abs(br)==1)then
       call solve_case(r1,r2,tof,direction,v1,v2,status,half,m,br)
-      if(status==0)return
+      if(status==0.or.status==5)return
    endif
    call rectangle_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
    end subroutine excali_one
@@ -529,29 +550,60 @@ contains
    ! (batch_block): solve_block takes most cases as vectorized loops,
    ! rectangle_block the rest stage by stage. Agrees with
    ! excali_one (see there). One case runs excali_one itself.
-   subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch)
+   subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu)
    integer,intent(in)   :: n
    real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
    integer,intent(in)   :: direction(n),nrev(n),branch(n)
    real(dp),intent(out) :: v1(3,n),v2(3,n)
    integer,intent(out)  :: status(n),half(n)
+   ! sqrt(mu) (excali_batch_mu in excali_c.f90): each block multiplies its times
+   ! by it, and its solved velocities afterwards, inside the threaded loop.
+   real(dp),intent(in),optional :: rtmu
+   real(dp) :: s
    integer :: i0
-   ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
-   ! differ by 10x); up to 2 blocks stay serial, the cutoff with the smallest
-   ! worst-case region overhead on Linux and macOS (docs/VALIDATION.md).
-   if(n==1)then
+   logical :: team
+   !$ integer :: p,chunk
+   !$ real(dp) :: gain
+   if(n==1.and..not.present(rtmu))then
       ! One case: the straight-line path (no block arrays), about 20% faster.
       call excali_one(r1(:,1),r2(:,1),tof(1),direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
-   elseif(n<=2*nb)then
-      do i0=1,n,nb
-         call batch_block(i0)
-      enddo
-   else
-      !$omp parallel do schedule(dynamic)
+      return
+   endif
+   s=1
+   if(present(rtmu))s=rtmu
+   ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
+   ! differ by 10x), where that pays: a region of the whole team costs 2 to
+   ! 80 us (system and thread count; region_cost measures it). p threads save
+   ! all but the busiest one's cases, max(n/p, nb) of them. 15 ns a case is a
+   ! low figure that matches the measured break-even sizes, region_cost's
+   ! empty regions costing about half a real one (docs/VALIDATION.md). A saving
+   ! above 25 us always takes the team: some systems measure far too high a cost.
+   if(n==1)then
+      call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      call scale_back(1,1)
+      return
+   endif
+   team=.false.
+   !$ chunk=1
+   !$ if(n>2*nb)then
+   !$    if(omp_get_max_threads()>1.and..not.omp_in_parallel())then
+   !$       p=max(1,min(omp_get_max_threads(),omp_get_num_procs()))
+   !$       gain=(n-max(n/p,nb))*15e-9_dp;team=gain>25e-6_dp
+   !$       if(.not.team)team=gain>region_cost(omp_get_max_threads())
+   !$       chunk=max(1,min(8,n/(16*nb*p)))         ! blocks a thread takes at a time
+   !$    endif
+   !$ endif
+   if(team)then
+      !$omp parallel do schedule(dynamic,chunk)
       do i0=1,n,nb
          call batch_block(i0)
       enddo
       !$omp end parallel do
+   else
+      ! Its own loop: a region held to one thread still costs 200-300 ns.
+      do i0=1,n,nb
+         call batch_block(i0)
+      enddo
    endif
 
    contains
@@ -559,22 +611,65 @@ contains
    subroutine batch_block(i0)
       integer,intent(in)::i0
       integer::nc,j,k,m,ix(nb),dg(nb),mg(nb),bg(nb),sg(nb),hg(nb)
-      real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb)
+      real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb),tb(nb)
       nc=min(nb,n-i0+1)
-      call solve_block(nc,r1(1,i0),r2(1,i0),tof(i0),direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
+      tb(1:nc)=tof(i0:i0+nc-1)*s
+      call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
       m=0
       do j=i0,i0+nc-1
-         if(status(j)==0)cycle
+         if(status(j)==0.or.status(j)==5)cycle
          m=m+1;ix(m)=j
-         p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tof(j);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
+         p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tb(j-i0+1);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
       enddo
-      if(m==0)return
-      call rectangle_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
-      do j=1,m
-         k=ix(j);v1(:,k)=w1(:,j);v2(:,k)=w2(:,j);status(k)=sg(j);half(k)=hg(j)
+      if(m>0)then
+         call rectangle_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
+         do j=1,m
+            k=ix(j);v1(:,k)=w1(:,j);v2(:,k)=w2(:,j);status(k)=sg(j);half(k)=hg(j)
+         enddo
+      endif
+      call scale_back(i0,i0+nc-1)
+   end subroutine
+   subroutine scale_back(i0,i1)
+      integer,intent(in)::i0,i1
+      integer::j
+      if(s==1)return
+      do j=i0,i1
+         if(status(j)>=0.and.status(j)<=2)then
+            v1(:,j)=v1(:,j)*s;v2(:,j)=v2(:,j)*s
+         endif
       enddo
    end subroutine
    end subroutine excali_batch
+
+   ! Seconds to enter and leave a parallel region of the full team of p
+   ! threads, measured once per team size: the second smallest of 19 regions,
+   ! after one that creates the threads. The first regions of new threads, and
+   ! those of a loaded moment, can take 100 times as long as later ones, and
+   ! the value is kept. Calls at once can only measure it twice.
+   !$ real(dp) function region_cost(p) result(cost)
+   !$    integer,intent(in)::p
+   !$    real(dp),save::saved(64)=-1
+   !$    real(dp)::t,t0,low
+   !$    integer::i,j,q,done(64)
+   !$    q=min(p,64)
+   !$omp atomic read
+   !$    cost=saved(q)
+   !$    if(cost>=0)return
+   !$    low=huge(low);cost=huge(cost)                    ! smallest, second
+   !$    do j=1,20
+   !$       t0=omp_get_wtime()
+   !$omp parallel do schedule(dynamic)
+   !$       do i=1,q
+   !$          done(i)=i
+   !$       enddo
+   !$omp end parallel do
+   !$       t=omp_get_wtime()-t0
+   !$       if(j==1)cycle
+   !$       cost=max(low,min(cost,t));low=min(low,t)
+   !$    enddo
+   !$omp atomic write
+   !$    saved(q)=cost
+   !$ end function
 
    ! nc <= nb cases (any kind; in the batch, those solve_block leaves) through
    ! excali_one's stages, one loop per stage so independent cases overlap.
