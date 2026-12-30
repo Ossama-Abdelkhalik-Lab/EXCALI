@@ -4,16 +4,16 @@
 ! arguments are C int. Every routine writes all outputs; check status first
 ! (see README for the codes). include/excali.h declares these routines.
 module excali_c
-   use iso_c_binding, only: c_int, c_double, c_intptr_t, c_loc
+   use iso_c_binding, only: c_int, c_double, c_intptr_t, c_loc, c_ptr, c_associated, c_f_pointer
    use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-   use excali_solver, only: excali_solve, excali_batch
+   use excali_solver, only: excali_solve, excali_batch, excali_solve_jacobian, excali_batch_jacobian
    implicit none
    private
    ! Integer arrays are passed straight to excali_batch, so C int must be the
    ! default integer kind (true for gfortran); this fails to compile otherwise.
    integer,parameter::int_kind_check(merge(1,-1,c_int==kind(0)))=0
    public :: excali_solve_c, excali_solve_plane_c, excali_batch_c, excali_batch_mu_c, excali_c_data_address
-   public :: excali_record, excali_solve_record_c
+   public :: excali_record, excali_solve_record_c, excali_solve_jacobian_c, excali_batch_jacobian_c
 
    ! One case's arguments and results in one block (excali_record in excali.h),
    ! so that a caller with costly argument passing (python/excali.py) passes
@@ -99,6 +99,47 @@ contains
          return
       endif
       call excali_batch(int(n),r1,r2,tof,direction,v1,v2,status,half,nrev,branch,sqrt(mu))
+   end subroutine
+
+   ! excali_solve with jac, the derivatives of (v1, v2) with respect to (r1, r2, tof):
+   ! C double jac[7][6], jac[j][i] = d(out i)/d(in j), the same bytes as Fortran's (6,7).
+   ! plane_normal may be NULL.
+   subroutine excali_solve_jacobian_c(r1,r2,tof,mu,direction,nrev,branch,plane_normal,v1,v2,jac,status) &
+         bind(C,name='excali_solve_jacobian')
+      real(c_double),intent(in)::r1(3),r2(3)
+      real(c_double),value,intent(in)::tof,mu
+      integer(c_int),value,intent(in)::direction,nrev,branch
+      type(c_ptr),value,intent(in)::plane_normal
+      real(c_double),intent(out)::v1(3),v2(3),jac(6,7)
+      integer(c_int),intent(out)::status
+      real(c_double),pointer::p(:)
+      integer::s
+      if(c_associated(plane_normal))then
+         call c_f_pointer(plane_normal,p,[3])
+         call excali_solve_jacobian(r1,r2,tof,mu,int(direction),int(nrev),int(branch),v1,v2,jac,s,p)
+      else
+         call excali_solve_jacobian(r1,r2,tof,mu,int(direction),int(nrev),int(branch),v1,v2,jac,s)
+      endif
+      status=int(s,c_int)
+   end subroutine
+
+   ! excali_batch_mu with jac: double jac[n][7][6], case i's as above.
+   subroutine excali_batch_jacobian_c(n,r1,r2,tof,mu,direction,nrev,branch,v1,v2,jac,status,half) &
+         bind(C,name='excali_batch_jacobian')
+      integer(c_int),value,intent(in)::n
+      real(c_double),value,intent(in)::mu
+      real(c_double),intent(in)::r1(3,*),r2(3,*),tof(*)
+      integer(c_int),intent(in)::direction(*),nrev(*),branch(*)
+      real(c_double),intent(out)::v1(3,*),v2(3,*),jac(6,7,*)
+      integer(c_int),intent(out)::status(*),half(*)
+      if(n<=0)return
+      if(.not.(mu>0.and.mu<huge(mu)))then
+         v1(:,1:n)=ieee_value(1._c_double,ieee_quiet_nan);v2(:,1:n)=v1(:,1:n)
+         jac(:,:,1:n)=ieee_value(1._c_double,ieee_quiet_nan)
+         status(1:n)=-1;half(1:n)=0
+         return
+      endif
+      call excali_batch_jacobian(int(n),r1,r2,tof,direction,v1,v2,jac,status,half,nrev,branch,sqrt(mu))
    end subroutine
 
    ! Diagnostic: the address Fortran sees for x (used by the tests to check

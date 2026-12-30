@@ -218,6 +218,66 @@ int main(void) {
       if (SA[i] != -1 || !isnan(A1[i][0])) { bad++; printf("invalid mu not rejected\n"); break; }
   }
 
+  /* Derivatives: the plain outputs bit for bit, NaN jac where not solved, and jac[j][i]
+   * = d(out i)/d(in j) against central differences; batch against single cases. */
+  {
+    static double J[NC][7][6], C1[NC][3], C2[NC][3];
+    double worst = 0, wb = 0, mu = 398600.4418, tm[NC];
+    for (int i = 0; i < NC; i++) tm[i] = T1[i] / sqrt(mu);
+    excali_batch_mu(NC, R1, R2, tm, mu, DIR, NREV, BR, C1, C2, SB, HB);
+    excali_batch_jacobian(NC, R1, R2, tm, mu, DIR, NREV, BR, A1, A2, J, SA, HA);
+    for (int i = 0; i < NC; i++) {
+      int ok = SA[i] == SB[i] && HA[i] == HB[i];
+      for (int k = 0; k < 3; k++) ok = ok && same(A1[i][k], C1[i][k]) && same(A2[i][k], C2[i][k]);
+      if (!ok) { bad++; printf("batch_jacobian changes case %d\n", i); break; }
+      if (i >= 520) continue;
+      double a1[3], a2[3], b1[3], b2[3], jac[7][6];
+      int sj, sp;
+      excali_solve_jacobian(R1[i], R2[i], tm[i], mu, DIR[i], NREV[i], BR[i], NULL, a1, a2, jac, &sj);
+      excali_solve(R1[i], R2[i], tm[i], mu, DIR[i], NREV[i], BR[i], b1, b2, &sp);
+      ok = sj == sp && sj == SA[i];
+      for (int k = 0; k < 3; k++) ok = ok && same(a1[k], b1[k]) && same(a2[k], b2[k]);
+      if (!ok) { bad++; printf("solve_jacobian changes case %d\n", i); break; }
+      double norm = 0, diff = 0;
+      for (int j = 0; j < 7; j++)
+        for (int k = 0; k < 6; k++) {
+          if (sj != 0 && (!isnan(jac[j][k]) || !isnan(J[i][j][k]))) { bad++; printf("jac not NaN, case %d\n", i); j = 6; break; }
+          if (sj == 0) { norm += jac[j][k] * jac[j][k]; diff += (jac[j][k] - J[i][j][k]) * (jac[j][k] - J[i][j][k]); }
+        }
+      if (sj != 0) continue;
+      if (sqrt(diff / norm) > wb) wb = sqrt(diff / norm);
+      /* one directional difference over all seven inputs, small cases only */
+      double p1[3], p2[3], m1[3], m2[3], q1[3], q2[3], w[3], u[3], dv[6], pred[6], h = 1e-6, e = 0, nv = 0;
+      const double s[7] = {0.3, -0.5, 0.7, -0.2, 0.6, 0.4, 0.8};
+      double len = sqrt(R1[i][0] * R1[i][0] + R1[i][1] * R1[i][1] + R1[i][2] * R1[i][2]);
+      double scale[7] = {len, len, len, len, len, len, tm[i]};
+      for (int k = 0; k < 3; k++) {
+        p1[k] = R1[i][k] + h * s[k] * len; m1[k] = R1[i][k] - h * s[k] * len;
+        p2[k] = R2[i][k] + h * s[k + 3] * len; m2[k] = R2[i][k] - h * s[k + 3] * len;
+      }
+      int s1, s2;
+      excali_solve(p1, p2, tm[i] * (1 + h * s[6]), mu, DIR[i], NREV[i], BR[i], q1, q2, &s1);
+      excali_solve(m1, m2, tm[i] * (1 - h * s[6]), mu, DIR[i], NREV[i], BR[i], w, u, &s2);
+      if (s1 != 0 || s2 != 0) continue;
+      for (int k = 0; k < 3; k++) { dv[k] = (q1[k] - w[k]) / (2 * h); dv[k + 3] = (q2[k] - u[k]) / (2 * h); }
+      for (int k = 0; k < 6; k++) {
+        pred[k] = 0;
+        for (int j = 0; j < 7; j++) pred[k] += jac[j][k] * s[j] * scale[j];
+        e += (pred[k] - dv[k]) * (pred[k] - dv[k]); nv += dv[k] * dv[k];
+      }
+      if (sqrt(e / nv) > worst) worst = sqrt(e / nv);
+    }
+    printf("jacobian: against differences %.2e, batch against single %.2e\n", worst, wb);
+    if (worst > 1e-4 || wb > 1e-8) { bad++; printf("jacobian beyond its bounds\n"); }
+    /* antipodal endpoints with a plane */
+    double r1[3] = {1, 0, 0}, r2[3] = {-1.5, 0, 0}, pn[3] = {0, 0, 1}, a1[3], a2[3], jac[7][6];
+    int sj;
+    excali_solve_jacobian(r1, r2, 4.0, 1.0, 1, 0, -1, pn, a1, a2, jac, &sj);
+    if (sj != 0 || !isfinite(jac[2][2])) { bad++; printf("antipodal jacobian: %d\n", sj); }
+    excali_batch_jacobian(2, R1, R2, TOF, -1.0, DIR, NREV, BR, A1, A2, J, SA, HA);
+    if (SA[1] != -1 || !isnan(J[1][6][5])) { bad++; printf("invalid mu not rejected by batch_jacobian\n"); }
+  }
+
   /* No copy: Fortran sees the caller's addresses. */
   if (excali_c_data_address(&R1[5][0]) != (intptr_t)&R1[5][0]) { bad++; printf("address differs\n"); }
 

@@ -58,6 +58,25 @@ void excali_batch_mu(int n, const double (*r1)[3], const double (*r2)[3], const 
                      double mu, const int *direction, const int *nrev, const int *branch,
                      double (*v1)[3], double (*v2)[3], int *status, int *half);
 
+/* Derivatives of the velocities with respect to the inputs, mu held fixed:
+ * jac[j][i] = d(out i)/d(in j), with out = (v1[0..2], v2[0..2]) and in =
+ * (r1[0..2], r2[0..2], tof). So jac is double [7][6]: seven columns of six,
+ * the same bytes as Fortran's jac(6,7). jac is NaN unless status is 0; at
+ * status 1 (exactly a minimum time) the derivatives are infinite. At exactly
+ * 180 degrees they are those with the plane normal held fixed. v1, v2 and
+ * status are those of the routines without derivatives, bit for bit. */
+
+/* As excali_solve / excali_solve_plane; plane_normal may be NULL. */
+void excali_solve_jacobian(const double r1[3], const double r2[3], double tof, double mu,
+                           int direction, int nrev, int branch, const double *plane_normal,
+                           double v1[3], double v2[3], double jac[7][6], int *status);
+
+/* As excali_batch_mu (mu = 1 gives excali_batch); jac is double [n][7][6]. */
+void excali_batch_jacobian(int n, const double (*r1)[3], const double (*r2)[3], const double *tof,
+                           double mu, const int *direction, const int *nrev, const int *branch,
+                           double (*v1)[3], double (*v2)[3], double (*jac)[7][6],
+                           int *status, int *half);
+
 /* Diagnostic: the address Fortran receives for x (tests use it to check
  * that arrays are passed without a copy). */
 intptr_t excali_c_data_address(const double *x);

@@ -8,6 +8,9 @@ releases the GIL during each call.
     import excali
     v1, v2, status = excali.solve(r1, r2, tof, mu=398600.4418)
     v1, v2, status, half = excali.batch(r1s, r2s, tofs, mu=398600.4418)
+    v1, v2, jac, status = excali.solve_jacobian(r1, r2, tof, mu=398600.4418)
+
+jac is d(v1, v2)/d(r1, r2, tof), shape (6, 7) (batch_jacobian: (n, 6, 7)).
 
 The library is found from the EXCALI_LIBRARY environment variable, or as
 libexcali_c.{dylib,so,dll} in the given build directory or ../build.
@@ -73,7 +76,10 @@ def load(path=None):
     lib.excali_batch_mu.argtypes = [c_i, vp, vp, vp, c_d] + [vp] * 7
     lib.excali_c_data_address.argtypes = [vp]
     lib.excali_c_data_address.restype = ctypes.c_ssize_t
-    for f in ("excali_solve", "excali_solve_plane", "excali_batch", "excali_batch_mu"):
+    lib.excali_solve_jacobian.argtypes = [vp, vp, c_d, c_d, c_i, c_i, c_i, vp, vp, vp, vp, ip]
+    lib.excali_batch_jacobian.argtypes = [c_i, vp, vp, vp, c_d] + [vp] * 8
+    for f in ("excali_solve", "excali_solve_plane", "excali_batch", "excali_batch_mu",
+              "excali_solve_jacobian", "excali_batch_jacobian"):
         getattr(lib, f).restype = None
     # No argtypes: the one argument is a byref made by _record, and the
     # default restype is int; declaring them adds to every call.
@@ -205,6 +211,53 @@ def batch(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, out=None):
         lib.excali_batch(n, *ptr)
     else:
         lib.excali_batch_mu(n, *ptr[:3], float(mu), *ptr[3:])
+    return out
+
+
+def solve_jacobian(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, plane_normal=None):
+    """solve() with the derivatives of the velocities, mu held fixed. Returns
+    (v1, v2, jac, status): jac[i, j] = d(out i)/d(in j), out = (v1, v2), in =
+    (r1, r2, tof). jac is NaN unless status is 0 (at status 1, a minimum
+    time, the derivatives are infinite)."""
+    lib = load()
+    a, b = _vec(r1, "r1"), _vec(r2, "r2")
+    plane = None if plane_normal is None else _vec(plane_normal, "plane_normal")
+    v1, v2, jac, status = np.empty(3), np.empty(3), np.empty((7, 6)), ctypes.c_int()
+    lib.excali_solve_jacobian(a.ctypes.data, b.ctypes.data, float(tof), float(mu), int(direction), int(nrev),
+                              int(branch), None if plane is None else plane.ctypes.data, v1.ctypes.data,
+                              v2.ctypes.data, jac.ctypes.data, ctypes.byref(status))
+    return v1, v2, jac.T, status.value   # the C array is jac[in][out]: a view, not a copy
+
+
+def batch_jacobian(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, out=None):
+    """batch() with derivatives: returns (v1, v2, jac (n,6,7), status, half),
+    jac[k] as solve_jacobian's. jac is a transposed view of a C-contiguous
+    (n,7,6) array; out: optional (v1, v2, jac, status, half) to fill, jac such
+    a view (as returned here)."""
+    lib = load()
+    t = np.asarray(tof)
+    if t.dtype != np.float64 or not t.flags.c_contiguous:
+        t = np.ascontiguousarray(t, dtype=np.float64)
+    if t.ndim != 1:
+        raise ValueError("tof must be one-dimensional")
+    n = t.shape[0]
+    a, b = _rows(r1, n, "r1"), _rows(r2, n, "r2")
+    d, m, br = _ints(direction, n, "direction"), _ints(nrev, n, "nrev"), _ints(branch, n, "branch")
+    if out is None:
+        out = (np.empty((n, 3)), np.empty((n, 3)), np.empty((n, 7, 6)).transpose(0, 2, 1),
+               np.empty(n, dtype=np.intc), np.empty(n, dtype=np.intc))
+    v1, v2, jac, st, hf = out
+    raw = jac.transpose(0, 2, 1) if jac.ndim == 3 else jac
+    if (v1.shape != (n, 3) or v2.shape != (n, 3) or jac.shape != (n, 6, 7) or st.shape != (n,) or hf.shape != (n,)
+            or v1.dtype != np.float64 or v2.dtype != np.float64 or jac.dtype != np.float64
+            or st.dtype != np.intc or hf.dtype != np.intc
+            or not all(x.flags.c_contiguous and x.flags.writeable for x in (v1, v2, raw, st, hf))):
+        raise ValueError("out must be (v1 (n,3), v2 (n,3), jac (n,6,7) viewing a C-contiguous (n,7,6), "
+                         "status (n,) int32, half (n,) int32), float64 and writeable")
+    if n == 0:
+        return out
+    ptr = [_address(x) for x in (a, b, t, d, m, br, v1, v2, raw, st, hf)]
+    lib.excali_batch_jacobian(n, *ptr[:3], float(mu), *ptr[3:])
     return out
 
 

@@ -226,3 +226,62 @@ def test_batch_readonly():
     for x, y in zip(res, ref):
         np.testing.assert_array_equal(x, y)
     assert excali._address(r1) == r1.ctypes.data and excali._address(res[0]) == res[0].ctypes.data
+
+
+def differences(f, x, h):
+    """Central differences of f at x with one Richardson step, column by column."""
+    cols = []
+    for j in range(len(x)):
+        e = np.zeros(len(x)); e[j] = h[j]
+        a = (f(x + e) - f(x - e)) / (2 * h[j])
+        b = (f(x + e / 2) - f(x - e / 2)) / h[j]
+        cols.append((4 * b - a) / 3)
+    return np.array(cols).T
+
+
+def test_solve_jacobian():
+    r1, r2, tof, d, m, br = cases(200, seed=9)
+    n = 0
+    for i in range(200):
+        v1, v2, jac, st = excali.solve_jacobian(r1[i], r2[i], tof[i], MU, d[i], m[i], br[i])
+        w1, w2, s = excali.solve(r1[i], r2[i], tof[i], MU, d[i], m[i], br[i])
+        assert st == s and jac.shape == (6, 7)
+        np.testing.assert_array_equal(v1, w1)
+        np.testing.assert_array_equal(v2, w2)
+        if st != 0:
+            assert np.isnan(jac).all()
+            continue
+
+        def f(x):
+            return np.r_[excali.solve(x[:3], x[3:6], x[6], MU, d[i], m[i], br[i])[:2]]
+        x = np.r_[r1[i], r2[i], tof[i]]
+        h = 1e-5 * np.r_[[np.linalg.norm(r1[i])] * 3, [np.linalg.norm(r2[i])] * 3, tof[i]]
+        num = differences(f, x, h)
+        if not np.isfinite(num).all():      # a step crossed the minimum time
+            continue
+        # in relative units, so that the time column counts
+        assert np.linalg.norm((jac - num) * h) <= 1e-5 * np.linalg.norm(num * h)
+        n += 1
+    assert n > 140
+
+
+def test_batch_jacobian():
+    r1, r2, tof, d, m, br = cases(500, seed=10)
+    v1, v2, jac, st, half = excali.batch_jacobian(r1, r2, tof, MU, d, m, br)
+    w = excali.batch(r1, r2, tof, MU, d, m, br)
+    for x, y in zip((v1, v2, st, half), w):
+        np.testing.assert_array_equal(x, y)
+    assert jac.shape == (500, 6, 7) and jac.base is not None and jac.base.shape == (500, 7, 6)
+    for i in range(500):
+        one = excali.solve_jacobian(r1[i], r2[i], tof[i], MU, d[i], m[i], br[i])[2]
+        if st[i] == 0:
+            assert np.linalg.norm(jac[i] - one) <= 1e-8 * np.linalg.norm(one)
+        else:
+            assert np.isnan(jac[i]).all()
+    out = (v1.copy(), v2.copy(), np.empty((500, 7, 6)).transpose(0, 2, 1), st.copy(), half.copy())
+    res = excali.batch_jacobian(r1, r2, tof, MU, d, m, br, out=out)
+    assert all(x is y for x, y in zip(res, out))
+    np.testing.assert_array_equal(res[2], jac)
+    with pytest.raises(ValueError):
+        excali.batch_jacobian(r1, r2, tof, out=(v1, v2, np.empty((500, 6, 7)), st, half))
+    assert excali.batch_jacobian(r1, r2, tof, -1.0)[3].max() == -1
