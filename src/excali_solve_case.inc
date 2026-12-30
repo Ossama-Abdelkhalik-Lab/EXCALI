@@ -72,16 +72,21 @@ if(low)then
   f2=(((st_f2(0)+p*st_f2(1))+z*(st_f2(2)+p*st_f2(3)))+q*((st_f2(4)+p*st_f2(5))+z*(st_f2(6)+p*st_f2(7))))+r*((st_f2(8)+p*st_f2(9))+z*(st_f2(10)+p*st_f2(11)))
    fk(k)=f;fk1(k)=f1;fk2(k)=f2;yk(k)=y+b*((2*k-3)*hl);gk(k)=yk(k)*f+a
   enddo
+  do k=1,2
+   gk1(k)=b*fk(k)+yk(k)*fk1(k);gk2(k)=2*b*fk1(k)+yk(k)*fk2(k)
+  enddo
  else
   do k=1,2
    x=cs-(2*k-3)*hl;r=(x-1)*(x+1);sh=sqrt(r);is=1/sh;w=log(x+sh);yk(k)=y+b*((2*k-3)*hl);z=is*is
-   gk(k)=((x-b)*z-yk(k)*w*(z*is))*rsqrt2;f=(sh*x-w)*rsqrt2*(z*is)
-   f1=-(sqrt2-3*x*f)*z;fk(k)=f;fk1(k)=f1;fk2(k)=-(3*f-5*x*f1)*z
+   ! y*F+a = H/(sqrt2*sh**3) and its derivatives without cancellation, with H = sh*(C-b)-w*y,
+   ! dH/dC = 2*sh+b*w and d2H/dC2 = (2*C+b)/sh. (b*F+y*dF/dC would lose figures as C grows.)
+   p=z*is*rsqrt2;f=sh*(x-b)-w*yk(k);f1=2*sh+b*w
+   gk(k)=f*p;gk1(k)=(3*x*z*f-f1)*p;gk2(k)=((2*x+b)*is-3*z*(2*x*f1+f-5*x*x*z*f))*p
   enddo
  endif
  do k=1,2                                                   ! f = 1/(T-t) and its scaled derivatives at both ends
   q=sqrt(yk(k));iq=1/q;q1=.5_dp*b*iq;q2=-q1*q1*iq
-  g1=b*fk(k)+yk(k)*fk1(k);g2=2*b*fk1(k)+yk(k)*fk2(k)
+  g1=gk1(k);g2=gk2(k)
   gk1(k)=hl*g1;gk2(k)=hl*hl*g2
   is=1/(q*gk(k)-t);d1=hl*(q1*gk(k)+q*g1)*is
   ef(k)=is;ed(k)=-d1*is;es(k)=(2*d1*d1-hl*hl*(q2*gk(k)+2*q1*g1+q*g2)*is)*is

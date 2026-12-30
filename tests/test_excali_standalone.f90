@@ -57,11 +57,34 @@ program test_excali_standalone
    call excali_solve([1._dp,0._dp,0._dp],[-1._dp,0._dp,0._dp],pi,1._dp,1,0,-1,v1,v2,s)
    if(s/=-2)error stop 'plane required'
    call single_against_batch
+   call fast_long_way
    print *, 'PASS: EXCALI independent conic truth, branches, antipodal geometry, units and input statuses'
 contains
    ! excali_one and excali_batch evaluate the same formulas in separate code:
    ! random 3-D cases in every regime must agree to rounding (times the
    ! conditioning near a minimum time, hence the 2% margin above it).
+   ! Long-way hyperbolas from cosh w = 10 to 1e12 (down to a millionth of the parabolic time):
+   ! the root is chosen, its time and velocities follow in quad precision.
+   subroutine fast_long_way
+      integer,parameter::qp=selected_real_kind(30)
+      real(qp)::a(3),b(3),n1,n2,aa,r,bb,c,sh,w,y,t,f,g,gd,q1(3),q2(3)
+      real(dp)::x1(3,2),x2(3,2),tt(2),u1(3,2),u2(3,2),z1(3),z2(3)
+      integer::k,j,st(2),hf(2),s1,h1
+      x1=spread([1._dp,.2_dp,-.3_dp],2,2);x2=spread([-.4_dp,1.1_dp,.6_dp],2,2);a=x1(:,1);b=x2(:,1)
+      n1=sqrt(dot_product(a,a));n2=sqrt(dot_product(b,b));r=n1+n2;aa=-sqrt(n1*n2+dot_product(a,b));bb=sqrt(2._qp)*aa/r
+      do k=1,12
+         c=10._qp**k;sh=sqrt((c-1)*(c+1));w=log(c+sh);y=1-bb*c
+         t=sqrt(y)*(sh*(c-bb)-w*y)/(sqrt(2._qp)*sh**3)*r*sqrt(r);tt=real(t,dp)
+         f=1-r*y/n1;gd=1-r*y/n2;g=aa*sqrt(r*y);q1=(b-f*a)/g;q2=(gd*b-a)/g
+         call excali_one(x1(:,1),x2(:,1),tt(1),-1,z1,z2,s1,h1)
+         call excali_batch(2,x1,x2,tt,[-1,-1],u1,u2,st,hf,[0,0],[-1,-1])
+         if(s1/=0.or.any(st/=0))error stop 'fast long way status'
+         do j=1,2
+            if(norm2(real(u1(:,j)-q1,dp))+norm2(real(u2(:,j)-q2,dp))>1e-14_dp*norm2(real(q1,dp)))error stop 'fast long way, batch'
+         enddo
+         if(norm2(real(z1-q1,dp))+norm2(real(z2-q2,dp))>1e-14_dp*norm2(real(q1,dp)))error stop 'fast long way, single'
+      enddo
+   end subroutine
    subroutine single_against_batch
       integer,parameter::n=20000
       real(dp),allocatable::p1(:,:),p2(:,:),tt(:),a1(:,:),a2(:,:)

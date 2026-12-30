@@ -1682,3 +1682,30 @@ The last row is the one failure to reach the rounding level. On the fastest long
 The derivatives are one scalar loop over each block and do not vectorize: they add 84 to 88 ns a case in a batch of 1,000. A single `excali_solve_jacobian` takes 105 to 111 ns more than `excali_one`. The dimensional plain solve, `excali_solve`, is not in the table because this program's figure for it varied between runs (101 to 175 ns; 101 to 154 in the comparison with the parent).
 
 **Agreement with ivLam** on the same cases: median 1e-15, 99th percentile 4e-12 to 3e-11; 2 to 25 cases of 30,000 per set differ by more than 1e-8. On the worst of each set, checked at 90 digits, the error is ivLam's (up to 5.8e-3 at 180.000006 degrees, where EXCALI's is 7e-10).
+
+## Fast long-way hyperbolas (2026-12-29)
+
+On long-way hyperbolas well below the parabolic time, velocities lost figures: about 1e-14 at 1/100 of it, 3e-12 at 1/1,000 and 2e-6 at 1/1,000,000, although these cases are well conditioned. This is as old as the hyperbola code. `G = y*F + b/sqrt2` was formed without cancellation, but `dG/dC = y*F' - b*F` and the second derivative were not: their terms agree to one part in `cosh w`. All three now come from
+
+```
+sqrt2*sinh(w)^3*G = H = sinh(w)*(C-b) - w*y,   dH/dC = 2*sinh(w) + b*w,   d2H/dC2 = (2*C+b)/sinh(w),
+```
+
+in `solve_case` and `solve_block`, for `C = cosh w > 1.6`. Their double-precision errors stay below 5e-15 from `C = 10` to 1e12 (before: up to 5e-4).
+
+Largest |dv|/|v| over 12 random long-way cases a row, rotated in 3-D, against 60-digit solutions:
+
+| tof / parabolic time | `cosh w` (median) | before | single | batch | one-ulp change of the inputs |
+|---:|---:|---:|---:|---:|---:|
+| 0.5 | 8.6 | 3.8e-16 | 4.6e-16 | 4.0e-16 | 3.7e-16 |
+| 1e-1 | 1.9e2 | 4.6e-16 | 5.0e-16 | 5.0e-16 | 3.4e-16 |
+| 1e-2 | 1.6e4 | 1.7e-14 | 4.4e-16 | 4.5e-16 | 3.5e-16 |
+| 1e-3 | 3.2e6 | 2.8e-12 | 5.4e-16 | 5.9e-16 | 3.4e-16 |
+| 1e-4 | 2.1e8 | 1.9e-10 | 4.8e-16 | 3.5e-16 | 3.4e-16 |
+| 1e-5 | 1.5e10 | 1.6e-8 | 4.7e-16 | 4.9e-16 | 3.5e-16 |
+| 1e-6 | 1.6e12 | 1.9e-6 | 5.1e-16 | 5.9e-16 | 3.4e-16 |
+
+- **Derivatives** follow the velocities: the row "long way, 1e-6 to 0.1 of the parabolic time" of the entry above goes from 1.9e-6 to 1.0e-15 (single) and from 3.3e-6 to 1.1e-15 (batch), "hyperbola" from 2.7e-14 to 2.1e-15.
+- **Other cases:** statuses and half flags are identical on the 17 reference sets and 2 million random cases, and medians move by less than 1%.
+- **Time** (M1 Pro, 6 interleaved rounds, against the previous commit): `t_low` single +0.5%, batches 1.3% faster; hyperbolas at 1e-3 to 0.3 of the parabolic time, single +2% (2 ns), batches 1.7% faster.
+- **Test:** `fast_long_way` in `tests/test_excali_standalone.f90` compares single and batch with quad-precision solutions up to `cosh w = 1e12`; the previous code fails it.

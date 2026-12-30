@@ -240,7 +240,7 @@ do l=1,nl
  u(i)=iy(l);cv(i)=co(l);sv2(i)=s22(l)
  fgw(i)=tc(l)
 enddo
-! 3H. C > 1.6: F by a logarithm, its derivatives in G by the ODE
+! 3H. C > 1.6: y*F+a by a logarithm
 do l=1,nh
  b(l)=x1b(l);t(l)=x2a(l);u2(l)=x1a(l);y=1-b(l)*u2(l);rb(l)=min(1+u2(l),y/abs(b(l)));hw(l)=rect_width*rb(l)
 enddo
@@ -268,12 +268,11 @@ do l=1,nh
  z=(tc(l)-1)/(tc(l)+1);r=z*z;q=r*r;p=q*q
  w=x(l)*0.693147180369123816490_dp+(x(l)*1.90821492927058770002e-10_dp+2*z+2*z*r*(((1._dp/3+r*(1._dp/5))+q*(1._dp/7+r*(1._dp/9)))+p*(((1._dp/11+r*(1._dp/13))+q*(1._dp/15+r*(1._dp/17)))+p*(1._dp/19+r*(1._dp/21)))))
  cs=x1a(l);sh=a(l);is=yc(l);y1=b(l);y=1-y1*cs
- z=is*is
- g=((cs-y1)*z-y*w*(z*is))*rsqrt2                             ! y*F+a without cancellation
- f=(sh*cs-w)*rsqrt2*(z*is)
- f1=-(sqrt2-3*cs*f)*z;f2=-(3*f-5*cs*f1)*z
+ ! y*F+a = H/(sqrt2*sh**3) and its derivatives without cancellation, with H = sh*(C-b)-w*y,
+ ! dH/dC = 2*sh+b*w and d2H/dC2 = (2*C+b)/sh. (b*F+y*dF/dC would lose figures as C grows.)
+ z=is*is;p=z*is*rsqrt2;f=sh*(cs-y1)-w*y;f1=2*sh+y1*w
+ g=f*p;g1=(3*cs*z*f-f1)*p;g2=((2*cs+y1)*is-3*z*(2*cs*f1+f-5*cs*cs*z*f))*p
  hl=hw(l);q=sqrt(y);iq=1/q;q1=.5_dp*y1*iq;q2=-q1*q1*iq
- g1=y1*f+y*f1;g2=2*y1*f1+y*f2
  ga(l,k)=g;gb(l,k)=hl*g1;gc(l,k)=hl*hl*g2
  e=q*g-t(l);i1=1/e;d1=hl*(q1*g+q*g1)*i1                    ! f = 1/(T-t) and its scaled derivatives
  ef(l,k)=i1;ed(l,k)=-d1*i1;es(l,k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*i1)*i1
