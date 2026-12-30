@@ -1552,3 +1552,5 @@ Apple M, 6P+2E, ns per case, 8 threads, t_high, back-to-back calls (before / now
 Linux arm64 (Docker on the same machine): at 2 to 6 threads the time matches the previous code from 300 cases; at 129 to 200 cases it can stay on one thread where the team would be up to 2.2 times as fast. **Open:** with 8 threads on the 8 virtual CPUs the measured region cost was 130 to 220 us, so batches up to 10000 stayed on one thread where the previous code was up to 6 times as fast in back-to-back calls (calls 2 ms apart: the previous code was slower than one thread up to about 1000 cases). Not checked on native Linux or x86-64.
 
 The first call above 128 cases also pays the measurement: about 1.4 ms against 0.25 ms on macOS, 0.6 to 5 ms against 0.6 ms in the Linux container. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
+
+Blocks are now taken in chunks of up to 8 (n / (1024 p) of them), about 6% faster at N = 100000 on macOS.

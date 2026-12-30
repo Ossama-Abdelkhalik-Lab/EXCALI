@@ -562,7 +562,7 @@ contains
    real(dp) :: s
    integer :: i0
    logical :: team
-   !$ integer :: p
+   !$ integer :: p,chunk
    s=1
    if(present(rtmu))s=rtmu
    ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
@@ -578,14 +578,16 @@ contains
       return
    endif
    team=.false.
+   !$ chunk=1
    !$ if(n>2*nb)then
    !$    if(omp_get_max_threads()>1.and..not.omp_in_parallel())then
    !$       p=max(1,min(omp_get_max_threads(),omp_get_num_procs()))
    !$       team=(n-max(n/p,nb))*15e-9_dp>region_cost(omp_get_max_threads())
+   !$       chunk=max(1,min(8,n/(16*nb*p)))         ! blocks a thread takes at a time
    !$    endif
    !$ endif
    if(team)then
-      !$omp parallel do schedule(dynamic)
+      !$omp parallel do schedule(dynamic,chunk)
       do i0=1,n,nb
          call batch_block(i0)
       enddo
