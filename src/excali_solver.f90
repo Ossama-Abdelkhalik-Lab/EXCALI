@@ -28,7 +28,7 @@
 !   5. Batches: interface and threads   excali_batch, excali_batch_jacobian
 !   6. Batches: the method              solve_block: section 2 as vectorized loops
 !   7. Velocity derivatives             case_jacobian, from the root
-!   8. Helpers
+!   8. Shared formulas, helpers         small formulas of sections 2 to 6
 module excali_solver
    use iso_fortran_env, only: real32, real64, int64
    use ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
@@ -317,7 +317,7 @@ contains
      is=1/(q*gk(k)-t);d1=hl*(q1*gk(k)+q*g1)*is
      ef(k)=is;ed(k)=-d1*is;es(k)=(2*d1*d1-hl*hl*(q2*gk(k)+2*q1*g1+q*g2)*is)*is
     enddo
-    z=rect2(ef,ed,es)
+    z=rectangle_root(ef(1),ef(2),ed(1),ed(2),es(1),es(2))
     if(.not.abs(z)*rect_width<=max_offset)return
     x=cs-z*hl;w=w0+z*hl
     if(cs<=1.6_dp)then
@@ -411,7 +411,7 @@ contains
     ch=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+r*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
     sn=2*sh*ch;cn=(ch-sh)*(ch+sh)
     y=y0+2*b*sh*sh;ys=y;xs=sgn*cn
-    z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)        ! 1-cos, sin of the half-width
+    call small_angle(hl,p,r)
    !GCC$ vector
     do k=1,2
      j=2*k-3;d1=j*r;ch=sn+(cn*d1-sn*p);w=cn*p+sn*d1;a=cn-w     ! sin, y's change, cos at the end
@@ -423,12 +423,12 @@ contains
      e=1/(q*g-t);d1=hl*(q1*g+q*g1)*e
      ef(k)=e;ed(k)=-d1*e;es(k)=(2*d1*d1-hl*hl*(q2*g+2*q1*g1+q*g2)*e)*e
     enddo
-    z=rect2(ef,ed,es)
+    z=rectangle_root(ef(1),ef(2),ed(1),ed(2),es(1),es(2))
     if(abs(z)*rect_width<=max_offset)exit
     if(ii==2.or..not.abs(z)*rect_width<.05_dp)return
     x=x+z*hl
     enddo
-    r=z*hl;z=r*r;p=z*(.5_dp-z*(1._dp/24));q=r-r*z*(1._dp/6)
+    call small_angle(z*hl,p,q)
     w=cn*p+sn*q;cs=sgn*(cn-w);yy=y+b*w;w=sn+(cn*q-sn*p);s22=w*w
     endif
    endif
@@ -460,13 +460,6 @@ contains
    endif
    end subroutine
 
-   ! Cubic Lagrange weights at offset p from a cell's first point.
-   pure subroutine cubic_weights(p,w)
-   real(real32),intent(in)::p
-   real(real32),intent(out)::w(4)
-   w(1)=-(1._real32/6)*((p-1)*(p-2))*(p-3);w(2)=.5_real32*(p*(p-2))*(p-3);w(3)=-.5_real32*(p*(p-1))*(p-3);w(4)=(1._real32/6)*(p*(p-1))*(p-2)
-   end subroutine
-
    ! The same for single solves, with a plain conversion: 1 to 3% faster there.
    elemental real(dp) function cbrt_one(p) result(y)
    real(dp),intent(in)::p
@@ -477,13 +470,6 @@ contains
    else
     y=cbrt_c(p)
    endif
-   end function
-
-   ! The rectangle ratio Q[((x-c)f)']/Q[f'] over the half-width, from f and its
-   ! scaled first and second derivatives at the two ends (corrected two-point rule).
-   pure real(dp) function rect2(f,d,s) result(z)
-   real(dp),intent(in)::f(2),d(2),s(2)
-   z=((s(2)+s(1))-(d(2)-d(1)))/(3*(f(2)-f(1))-3*(d(2)+d(1))+(s(2)-s(1)))
    end function
 
    ! ========================================================================================
@@ -518,16 +504,16 @@ contains
    sh=p+p*z*(((-rf(3)+z*rf(5))+q*(-rf(7)+z*rf(9)))+r*((-rf(11)+z*rf(13))-q*rf(15)))
    ch=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+r*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
    sn=2*sh*ch;cn=(ch-sh)*(ch+sh);y=y0+2*bb*sh*sh;hl=width*x
-   z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)
+   call small_angle(hl,p,r)
    do k=1,2
     ii=2*k-3;w=cn*p+sn*(ii*r)
     call pole_jet(mc,s,bb,x+ii*hl,sn+(cn*(ii*r)-sn*p),cn-w,y+bb*w,fj,tb)
     e=1/tb(1);d1=hl*tb(2)*e
     ef(k)=e;ed(k)=-d1*e;es(k)=(2*d1*d1-hl*hl*tb(3)*e)*e
    enddo
-   z=rect2(ef,ed,es)
+   z=rectangle_root(ef(1),ef(2),ed(1),ed(2),es(1),es(2))
    if(.not.abs(z)*rect_width<=max_offset)return                 ! the root lies inside the rectangle
-   r=z*hl;z=r*r;p=z*(.5_dp-z*(1._dp/24));q=r-r*z*(1._dp/6)
+   r=z*hl;call small_angle(r,p,q)
    w=cn*p+sn*q;sa=sn+(cn*q-sn*p);ca=cn-w;ya=y+bb*w;x=x+r;rt(4)=x
    call pole_jet(mc,s,bb,x,sa,ca,ya,fj,tj)
    ! T(xs) to the last digits, since t-T(xs) loses what they lose: sin and cos scaled so that
@@ -561,7 +547,7 @@ contains
     call pole_jet(mc,s,bb,x+h,sb,cn,yb,fj,tb)
     d1=hl*tb(1)*e;ef(k)=e;ed(k)=-d1*e;es(k)=(2*d1*d1-hl*hl*tb(2)*e)*e
     if(k==2)then
-     z=rect2(ef,ed,es)
+     z=rectangle_root(ef(1),ef(2),ed(1),ed(2),es(1),es(2))
      if(.not.abs(z)*rect_width<=max_offset)return
     endif
    enddo
@@ -617,7 +603,7 @@ contains
     xk=x+(2*k-3)*h;sh=sin(xk/2);call pole_jet(mc,s,bb,xk,sin(xk),cos(xk),k2+2*bb*sh*sh,f,tj)
     e=1/(tj(0)-t);d=h*tj(1)*e;ef(k)=e;ed(k)=-d*e;es(k)=(2*d*d-h*h*tj(2)*e)*e
    enddo
-   z=rect2(ef,ed,es);x=x+z*h;rb=min(x,pi-x)
+   z=rectangle_root(ef(1),ef(2),ed(1),ed(2),es(1),es(2));x=x+z*h;rb=min(x,pi-x)
    if(m>0)then
     d=abs(x-xs);rb=min(rb,d*(2-d/max(x,xs)))
    endif
@@ -1029,6 +1015,10 @@ contains
    ! 6. BATCHES: THE METHOD, FOR A BLOCK OF CASES
    !
    ! solve_case's method as vectorized loops over blocks of nb cases.
+   ! Change both together: section 8 has the formulas they share. The others (the
+   ! sine and cosine series, F and its derivatives, G, 1/(T-t) at an end, the value
+   ! at the root) are written in both, because sharing them made one of the two
+   ! slower or changed last digits (docs/VALIDATION.md, 2026-12-30).
    ! st: 0 solved; 5 clearly below the minimum time (s4 < s4_none, NaN velocities);
    ! -9 left to excali_one (k < st_qk0**2 on the high side, near the fold
    ! sigma < st_qs0**2 or just below it, collinear, extreme units, invalid
@@ -1159,9 +1149,7 @@ contains
    enddo
    enddo
    do l=1,nl
-    ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
-    q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
-    z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
+    z=rectangle_root(ef(l,1),ef(l,2),ed(l,1),ed(l,2),es(l,1),es(l,2))
     ! y*F+a at the root from its values at both ends (quintic Hermite)
     p=.5_dp*(ga(l,2)+ga(l,1));q=.5_dp*(ga(l,2)-ga(l,1));f1=.5_dp*(gb(l,2)-gb(l,1));g1=.5_dp*(gb(l,2)+gb(l,1))-q
     f2=.5_dp*(gc(l,2)+gc(l,1));g2=.5_dp*(gc(l,2)-gc(l,1));e=z*z
@@ -1219,9 +1207,7 @@ contains
    enddo
    enddo
    do l=1,nh
-    ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
-    q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
-    z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
+    z=rectangle_root(ef(l,1),ef(l,2),ed(l,1),ed(l,2),es(l,1),es(l,2))
     ! y*F+a at the root from its values at both ends (quintic Hermite)
     p=.5_dp*(ga(l,2)+ga(l,1));q=.5_dp*(ga(l,2)-ga(l,1));f1=.5_dp*(gb(l,2)-gb(l,1));g1=.5_dp*(gb(l,2)+gb(l,1))-q
     f2=.5_dp*(gc(l,2)+gc(l,1));g2=.5_dp*(gc(l,2)-gc(l,1));e=z*z
@@ -1344,7 +1330,7 @@ contains
    enddo
    do k=1,2
    do l=1,na
-    hl=(2*k-3)*hw(l);z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)    ! 1-cos, sin of it
+    hl=(2*k-3)*hw(l);call small_angle(hl,p,r)
     sn=u1(l)+(u2(l)*r-u1(l)*p);d=u2(l)*p+u1(l)*r;cn=u2(l)-d;w=x(l)+hl;hl=hw(l)
     y=x1a(l)+b(l)*d;q=sqrt(y);is=1/sn;iq=1/q
     f=(mc(l)+sgn(l)*(w-sn*cn))/(sqrt2*(sn*sn*sn))
@@ -1356,11 +1342,8 @@ contains
    enddo
    enddo
    do l=1,na
-    ! the rectangle ratio, corrected two-point rule: Q[((x-c)f)']/Q[f']
-    q=ed(l,2)-ed(l,1);p=es(l,2)-es(l,1)
-    z=((es(l,2)+es(l,1))-q)/(3*(ef(l,2)-ef(l,1))-3*(ed(l,2)+ed(l,1))+p)
-    r=z*hw(l);dd(l)=r;z=r*r
-    p=z*(.5_dp-z*(1._dp/24));q=r-r*z*(1._dp/6);sn=u1(l);cn=u2(l)
+    z=rectangle_root(ef(l,1),ef(l,2),ed(l,1),ed(l,2),es(l,1),es(l,2))
+    r=z*hw(l);dd(l)=r;call small_angle(r,p,q);sn=u1(l);cn=u2(l)
     d=cn*p+sn*q;w=sn+(cn*q-sn*p)
     co(l)=sgn(l)*(cn-d);s22(l)=w*w;iy(l)=x1a(l)+b(l)*d
    enddo
@@ -1415,13 +1398,11 @@ contains
    integer,intent(out)::k(nb)
    real(real32),intent(out)::w(4,nb)
    integer::l
-   real(real32)::p
    do l=1,n
     k(l)=min(max(int(u(l))-1,0),m-4)
    enddo
    do l=1,n
-    p=real(u(l)-k(l),real32)
-    w(1,l)=-(1._real32/6)*((p-1)*(p-2))*(p-3);w(2,l)=.5_real32*(p*(p-2))*(p-3);w(3,l)=-.5_real32*(p*(p-1))*(p-3);w(4,l)=(1._real32/6)*(p*(p-1))*(p-2)
+    call cubic_weights(real(u(l)-k(l),real32),w(1,l))
    enddo
    end subroutine
 
@@ -1646,8 +1627,31 @@ contains
    end subroutine
 
    ! ========================================================================================
-   ! 8. HELPERS
+   ! 8. SHARED FORMULAS (one case and batches) AND HELPERS
    ! ========================================================================================
+
+   ! The rectangle ratio Q[((x-c)f)']/Q[f'], the root's distance from the centre in half-widths,
+   ! by the corrected two-point rule: f = 1/(T-t) (or 1/T') and its scaled first and second
+   ! derivatives d and s at the lower (1) and upper (2) end.
+   pure real(dp) function rectangle_root(f1,f2,d1,d2,s1,s2) result(z)
+   real(dp),intent(in)::f1,f2,d1,d2,s1,s2
+   z=((s2+s1)-(d2-d1))/(3*(f2-f1)-3*(d2+d1)+(s2-s1))
+   end function
+
+   ! 1-cos h and sin h for the offsets inside a rectangle.
+   pure subroutine small_angle(h,vers,sn)
+   real(dp),intent(in)::h
+   real(dp),intent(out)::vers,sn
+   real(dp)::z
+   z=h*h;vers=z*(.5_dp-z*(1._dp/24));sn=h-h*z*(1._dp/6)
+   end subroutine
+
+   ! Cubic Lagrange weights at offset p from a cell's first point.
+   pure subroutine cubic_weights(p,w)
+   real(real32),intent(in)::p
+   real(real32),intent(out)::w(4)
+   w(1)=-(1._real32/6)*((p-1)*(p-2))*(p-3);w(2)=.5_real32*(p*(p-2))*(p-3);w(3)=-.5_real32*(p*(p-1))*(p-3);w(4)=(1._real32/6)*(p*(p-1))*(p-2)
+   end subroutine
 
    ! 2**(-k) (|k|<1000) and 1-exponent(x) (x>0) from the bit pattern;
    ! gfortran implements the scale/exponent intrinsics as library calls.
