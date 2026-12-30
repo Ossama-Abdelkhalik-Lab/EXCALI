@@ -1516,3 +1516,29 @@ An empty C function called through ctypes with one pointer takes 112 ns, `excali
 | after | 63.2-64.8 | 33.6-34.2 | 17.8-18.1 | 12.3 |
 
 The mu = 1 Fortran paths are unchanged in time (0.94-1.02x over three rounds). Accuracy and statuses against quad-precision references are unchanged.
+
+## Batches on one thread, and single solves (2026-12-29)
+
+`solve_block` (batches), same formulas and tables:
+
+- The velocity stage computed Lagrange and radial/transverse forms in ten loops and merged them. It is now three loops that every case shares: each test is stored as a 0/1 factor, and the factors weight the forms. Products with a stored 0 or 1 are exact, so the chosen form keeps its rounding.
+- The case lists are built without branches on the data.
+- A bicubic lookup passes its cell's first element to a small routine with fixed offsets, so the compiler loads four whole columns in place of 16 single values.
+- The cube-root guess and the split of `cosh w` into exponent and fraction turn integers into reals through the bits of `2**52+i`: x86 before AVX-512 has no vector instruction for that conversion, and it kept those loops scalar there.
+
+Single solves:
+
+- `excali_solve` divided both positions by `norm2` of the larger one. Usual magnitudes (squared radius, `mu` and `tof` within 1e-100 to 1e100) are now scaled by a power of two, which is exact and needs no division; the rest keep the old path.
+- `solve_case` picks the velocity formula from the starter in place of the finished root (they differ by less than 0.0008 of the distance to the next singularity), so a wrongly predicted branch no longer waits for the root.
+
+Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fortran 16.2, one thread; ns per case, before -> after:
+
+| Set | `excali_one` | `excali_solve` | batch of 10 | batch of 1,000 | all cases in one call |
+|---|---:|---:|---:|---:|---:|
+| zero revolutions, before 90 degrees of v | 99 -> 90 | 136 -> 105 | 67 -> 55 | 54 -> 41 | 54 -> 42 |
+| zero revolutions, after 90 degrees of v | 108 -> 99 | 146 -> 116 | 51 -> 46 | 45 -> 38 | 44 -> 39 |
+| multiple revolutions | 163 -> 156 | 204 -> 171 | 84 -> 81 | 75 -> 71 | 75 -> 70 |
+| mixed (`user24`) | 117 -> 108 | 159 -> 124 | 89 -> 81 | 65 -> 55 | 64 -> 54 |
+| `zero_rev` | 113 -> 100 | 163 -> 112 | 76 -> 68 | 59 -> 48 | 59 -> 50 |
+
+Accuracy against quad-precision solutions on 14 sets (633,000 cases) and statuses on 17 sets and 4.4 million random cases, batch and single: every status and half flag identical, medians within 1.5% and 99th percentiles within 5% on the sets of 2,000 cases or more. The largest `zero_rev` batch error went from 872 to 1325 units of 2^-52: the exact answer to that case moves by 3326 units when every input changes by one unit in the last place.
