@@ -564,6 +564,11 @@ contains
    logical :: team
    !$ integer :: p,chunk
    !$ real(dp) :: gain
+   if(n==1.and..not.present(rtmu))then
+      ! One case: the straight-line path (no block arrays), about 20% faster.
+      call excali_one(r1(:,1),r2(:,1),tof(1),direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      return
+   endif
    s=1
    if(present(rtmu))s=rtmu
    ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
@@ -574,7 +579,6 @@ contains
    ! empty regions costing about half a real one (docs/VALIDATION.md). A saving
    ! above 25 us always takes the team: some systems measure far too high a cost.
    if(n==1)then
-      ! One case: the straight-line path (no block arrays), about 20% faster.
       call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
       call scale_back(1,1)
       return
