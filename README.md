@@ -81,6 +81,8 @@ v1, v2, status, half = excali.batch(R1, R2, TOF, mu=398600.4418, direction=1, nr
 
 ## Method
 
+[docs/METHOD.md](docs/METHOD.md) derives the equations and the error bound; this section is a summary.
+
 The original EXCALI v1 uses a lookup-table guess in universal anomaly, an upper-half thin rectangle with eight Gauss–Legendre top nodes and one midpoint on each side, and a Newton correction. It is restricted to zero-revolution elliptic transfers.
 
 The extension keeps the thin rectangle but evaluates its height-to-zero limit. On a real interval `[c-L, c+L]`, with `f = 1/(T-t)` and Gauss–Legendre nodes `x_i` and weights `w_i`,

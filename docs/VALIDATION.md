@@ -1594,3 +1594,49 @@ Native Linux (GitHub runners with 4 processors, GCC 14, Intel Xeon 8370C and Neo
 The first call above 128 cases that needs the measurement takes about 1.3 to 1.7 ms on macOS, against 0.25 ms before. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
 
 Blocks are taken in chunks of up to 8 (n / (1024 p) of them), about 6% faster at 100,000 cases on macOS.
+
+## One method for every case (2026-12-29)
+
+The small contour rectangle now solves every valid case, single and batch. The wide-rectangle fallback, its tables and generators are removed (`src/` goes from 1,390 to 450 lines in `excali_solver.f90`). Near a minimum time and for transfers that end almost where they started, the starter comes from one or two extra rectangles. See [METHOD.md](METHOD.md), sections 4 and 5. "Previous" below is `main` before the speed work of the same date.
+
+**Statuses.** Status 2 (solved, low confidence) is no longer returned: those cases now return 0. That is the only change on 17 reference sets (4,650 cases of `fold`, 310 of `adversarial`). Statuses and half flags are identical on 2 million random cases rotated in 3-D and on 400,000 nearly closed ones.
+
+**Accuracy** against quad precision, single solves, |dv|/|v| in units of 2^-52, this version (previous):
+
+| Set | median | 90% | 99% | 99.9% | max |
+|---|---:|---:|---:|---:|---:|
+| `zero_rev` (100,000) | 0.95 (0.95) | 2.53 (2.56) | 12.2 (13.0) | 58 (68) | 552 (820) |
+| `multirev` (10,000) | 1.47 (1.49) | 6.89 (7.15) | 57.8 (63.3) | 754 (495) | 4,718 (4,103) |
+| `user24` (24,000) | 0.95 (0.95) | 2.77 (2.77) | 12.8 (14.1) | 83 (119) | 955 (4,117) |
+| `mband` (100,000) | 0.76 (0.76) | 1.62 (1.63) | 13.0 (12.9) | 108 (101) | 9,019 (846) |
+| `map1s` (90,000) | 0.75 (0.75) | 1.67 (1.70) | 5.01 (5.01) | 20.3 (20.2) | 321 (207) |
+| `adversarial` (4,771) | 0.95 (1.14) | 2.90 (30.2) | 23.9 (4.8e8) | 90 (2.1e9) | 152 (2.9e9) |
+
+**Where it is less accurate.** On the sets of 2,000 cases or more, percentiles up to 99% are lower or within 5%, single and batch, apart from `fold` (times within rounding of the minimum), where the 90% error is 6% and the 99% error 13% larger. The largest errors of `multirev`, `mband`, `map1s` and `fold` grow, in cases near a minimum time. In batches those of `zero_rev` (872 to 1,325, from the batch change of the same date) and `mstress2` (316 to 686) grow too. The 16 cases that grew most, checked in 50-digit arithmetic, have errors of 0.4 to 3.2 times the change of the exact answer when every input moves by one unit in the last place, where the previous version was well below that. For nearly closed zero-revolution transfers the same ratio is 0.4 to 1, and 3.5 in one case (18 units).
+
+**Speed on one thread**, Apple M1 Pro, GCC 16.2, ns per case, this version / previous, best of five interleaved rounds:
+
+| Set | `excali_one` | `excali_solve` | batch of 1,000 |
+|---|---:|---:|---:|
+| Before 90 degrees, hyperbolas | 90 / 98 | 104 / 136 | 41 / 53 |
+| After 90 degrees | 97 / 104 | 112 / 144 | 38 / 44 |
+| Multiple revolutions | 142 / 158 | 157 / 201 | 65 / 74 |
+| `user24` | 105 / 116 | 119 / 155 | 53 / 64 |
+| Near a minimum time (`fold`) | 231 / 416 | 245 / 439 | 257 / 377 |
+| No solution | 97 / 197 | 113 / 220 | 108 / 203 |
+
+Nearly closed transfers take 337 ns instead of 1,043.
+
+**Native Linux** (GitHub runners, `-O3`), speed-up over the previous version:
+
+| Processor, compiler | batch of 1,000: after 90, before 90, multi-rev | `excali_one` | `excali_solve` |
+|---|---|---|---|
+| AMD EPYC 9V45, GCC 14 | 1.27, 1.37, 1.07 | 1.06 to 1.16 | 1.13 to 1.20 |
+| AMD EPYC 7763, GCC 13 | 1.20, 1.27, 1.08 | 1.13 to 1.17 | 1.31 to 1.32 |
+| the same with AVX2 | 1.32, 1.39, 1.06 | - | - |
+| Neoverse N2, GCC 14 | 1.12, 1.16, 1.08 | 1.00 to 1.04 | 1.14 to 1.24 |
+| Neoverse V3, GCC 13 | 1.11, 1.20, 1.05 | 1.03 to 1.09 | 1.19 to 1.24 |
+
+Batches of 10 multi-revolution cases are 1 to 4% slower on the EPYC 9V45. With this library's own flags (`-fno-trapping-math -finline-limit=2000`) `excali_one` is 1.09 to 0.94 times as fast as before, slowest for multiple revolutions, and `excali_solve` 1.01 to 1.26 times.
+
+**Tests.** CTest 4/4 with and without OpenMP, the C interface on Linux x86-64 (serial, OpenMP, AVX2) and pytest 10/10 pass.
