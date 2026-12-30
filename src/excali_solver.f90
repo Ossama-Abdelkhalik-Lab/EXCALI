@@ -1,11 +1,13 @@
 ! EXCALI (EXact Cauchy-Analytic Lambert Integration): Lambert's problem for
 ! every conic and revolution count from the zero-height limit of EXCALI v1's
-! thin-rectangle ratio, root = c + Q[((x-c)f)']/Q[f'], f = 1/(T-t). Most cases
-! take a table starter and one small rectangle with a two-point rule
-! (excali_solve_block.inc; one case: excali_solve_case.inc). The rest take a table or
-! closed-form starter and one wider Gauss rectangle. No search or
-! iteration (mrev_edge first locates t_min off the tables). Geometry and time
-! functions adapted from ConfluentContour's contour_simple.
+! thin-rectangle ratio, root = c + Q[((x-c)f)']/Q[f'], f = 1/(T-t), Q[g'] the
+! integral of g' over [c-L,c+L] by a corrected two-point rule. A starter puts c
+! near the root and L is 1/512 of the distance to the next singularity:
+!   excali_solve_block.inc     table starters, blocks of cases (batches);
+!   excali_solve_case.inc      the same for one case, and every case near a
+!                              minimum time, where a first rectangle finds it;
+!   excali_nearly_closed.inc   closed-form starters for transfers that end almost
+!                              where they started, where a wider rectangle goes first.
 module excali_solver
    use iso_fortran_env, only: real32, real64, int64
    use ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
@@ -16,66 +18,22 @@ module excali_solver
    public :: excali_one, excali_solve, excali_batch
    integer,parameter :: dp=real64
    real(dp),parameter :: pi=acos(-1.0_dp),sqrt2=sqrt(2.0_dp),rsqrt2=1/sqrt2
-   ! The bit-pattern helpers (pow2m, kexp, rlog, rcbrt) assume IEEE-754
-   ! binary64; on any other real format they use the standard intrinsics.
+   ! The bit-pattern helpers assume IEEE-754 binary64; on any other real
+   ! format they use the standard intrinsics.
    logical,parameter  :: ieee64=radix(1._dp)==2.and.digits(1._dp)==53.and. &
       maxexponent(1._dp)==1024.and.minexponent(1._dp)==-1021.and.bit_size(0_int64)==64
    integer,parameter  :: nb=64          ! excali_batch chunk size
-   ! The rectangle on [c-L,c+L], L=2**(-kr), f=1/(T-t), nodes x, weights w:
-   !   root = c + Q[((x-c)f)']/Q[f'],   Q[g'] = g(c+L)-g(c-L) - L*sum w g'(x),
-   ! exact for a simple pole inside, error ~(L/2R)**(2n) for singularities at
-   ! distance R. Node trig comes from angle addition with tabulated half offsets.
-   integer,parameter  :: kmax=62
-   integer :: j_,k_
-   ! Stage 1: 8-point Gauss-Legendre (positive half, then the endpoint 1).
-   integer,parameter  :: n1=8,h1=n1/2,n8=n1+2   ! n8: nodes plus the two ends
-   real(dp),parameter :: g8x(h1+1)=[.1834346424956498_dp,.5255324099163290_dp,.7966664774136267_dp,.9602898564975363_dp,1._dp]
-   real(dp),parameter :: g8w(h1)=[.3626837833783620_dp,.3137066458778873_dp,.2223810344533745_dp,.1012285362903763_dp]
-   ! Node lists (nodes, then the ends +1,-1), weights, and cos/sin (cosh/sinh)
-   ! of L*u/2 per L=2**(-k): protected data, not parameters (indexing a
-   ! parameter at run time makes some gfortran versions copy it to the stack).
-   real(dp),parameter :: u8(n1+2)=[g8x(1:h1),-g8x(1:h1),1._dp,-1._dp],w8(n1+2)=[g8w,g8w,0._dp,0._dp]
-   real(dp),protected :: c8f(n1+2,0:kmax)=reshape([((cos(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
-   real(dp),protected :: s8f(n1+2,0:kmax)=reshape([((sin(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
-   real(dp),protected :: ch8f(n1+2,0:kmax)=reshape([((cosh(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
-   real(dp),protected :: sh8f(n1+2,0:kmax)=reshape([((sinh(.5_dp**(k_+1)*u8(j_)),j_=1,n1+2),k_=0,kmax)],[n1+2,kmax+1])
-   ! Easy cases (starter within 0.3% of the bound): 4-point Gauss-Lobatto
-   ! (nodes +-1/sqrt5, weight 5/6; ends weight 1/6, their derivatives used)
-   ! on a rectangle of half-width R/64, same layout (nodes, then ends +1,-1).
-   real(dp),parameter :: s5=sqrt(5._dp)
-   real(dp),parameter :: u4(4)=[1/sqrt(5._dp),-1/sqrt(5._dp),1._dp,-1._dp],w4(4)=[5._dp/6,5._dp/6,1._dp/6,1._dp/6]
-   real(dp),protected :: c4f(4,0:kmax)=reshape([((cos(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
-   real(dp),protected :: s4f(4,0:kmax)=reshape([((sin(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
-   real(dp),protected :: ch4f(4,0:kmax)=reshape([((cosh(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
-   real(dp),protected :: sh4f(4,0:kmax)=reshape([((sinh(.5_dp**(k_+1)*u4(j_)),j_=1,4),k_=0,kmax)],[4,kmax+1])
+   integer :: j_
    ! Reciprocal factorials 1/j!, so the Taylor series multiply by constants.
    real(dp),parameter :: rf(16)=[(1/gamma(j_+1._dp),j_=1,16)]
-   ! Parabolic series of (v-sin(v)cos(v))/sin(v)**3 in X=v**2 (highest
-   ! first; tools/pser.py, exact rationals rounded): the first np_ser terms are
-   ! used below |v| = xser, where the closed form cancels.
-   real(dp),parameter :: pall(22)=[ &
-      2.5385536080146795e-19_dp,2.2815003353306558e-18_dp,2.0411206337383377e-17_dp,1.8168877472738951e-16_dp, &
-      1.6082875908543117e-15_dp,1.4148184863190583e-14_dp,1.2359909034625639e-13_dp,1.0713272058734766e-12_dp, &
-      9.2036140117681823e-12_dp,7.8263889454646394e-11_dp,6.5771624198902018e-10_dp,5.4516089237463908e-09_dp, &
-      4.4455088383492994e-08_dp,3.5547438979914857e-07_dp,2.7752880591932877e-06_dp,2.1031850644945883e-05_dp, &
-      1.5344895404419213e-04_dp,1.0651154401154401e-03_dp,6.9047619047619049e-03_dp,4.0476190476190478e-02_dp, &
-      2.0000000000000001e-01_dp,6.6666666666666663e-01_dp]
-   integer,parameter  :: np_ser=18
-   real(dp),parameter :: xser=.75_dp,xwin=1.1_dp
-   real(dp),parameter :: pser(np_ser)=pall(23-np_ser:22)
-   real(dp),parameter :: pser2(np_ser)=pser/sqrt(2._dp)
-   ! X-series rectangle (kind 0): Minimax [5/5] for F(X) on [-1.1,1.1] (Gemini roadmap Table 4).
-   real(dp),parameter :: mp5(6)=[0.471404520791031683_dp,-0.0321640242347062538_dp,0.00080117306687564781_dp,0.0000357838334052750178_dp,5.31865871099285411e-7_dp,3.67004869502974691e-9_dp]
-   real(dp),parameter :: mq5(6)=[1.0_dp,-0.368230198939827738_dp,0.0514543186931379932_dp,-0.00336069598425015961_dp,0.000101464461359092333_dp,-1.17095164868179883e-6_dp]
-   real(dp),parameter :: c7(8)=[0.5_dp,-0.0416666666666666667_dp,0.00138888888888895807_dp,-0.0000248015873015874836_dp,2.75573191954004349e-7_dp,-2.08767569803456397e-9_dp,1.14711235861204717e-11_dp,-4.77957680272280121e-14_dp]
-   ! Zero-revolution starter tables (tools/gen_rectangle_tables.py).
-   include 'excali_rectangle_tables.inc'
-   ! Starter tables and polynomials of the main method (solve_block, solve_case) (tools/gen_starters.py).
+   ! Starter tables and polynomials of solve_block and solve_case (tools/gen_starters.py).
    include 'excali_starters.inc'
+   ! Starters for transfers that end almost where they started (tools/gen_nearly_closed.py).
+   include 'excali_nearly_closed_tables.inc'
    real(dp),parameter :: cpi=1.30480303522730101_dp   ! (pi/sqrt2)**(1/3)
    ! solve_block, solve_case: the rectangle's half-width and the largest accepted
    ! root distance from its centre, over the distance to the next singularity.
-   real(dp),parameter :: rect_width=.5_dp**9,max_offset=8e-4_dp
+   real(dp),parameter :: rect_width=.5_dp**9,max_offset=2e-3_dp
    ! solve_block, solve_case: s4 = 1-(t_min/t)**(1/3), t_min from st_min, below
    ! this is infeasible (status 5): t is 0.003% or more below the table's t_min,
    ! whose own error is at most 2.5e-6 in s4 (7.5e-6 in time).
@@ -83,11 +41,6 @@ module excali_solver
    ! 2**52 and its bit pattern: 2**52+i holds an integer 0 <= i < 2**52 in its low bits.
    real(dp),parameter :: two52=4503599627370496._dp
    integer(int64),parameter :: bits52=4841369599423283200_int64
-   ! Transfer frame normalized by the larger radius (see geometry).
-   type :: frame
-      real(dp) :: scale,rn1,rn2,e1(3),e2(3),t1v(3),t2v(3),cs,ss,s1,s2,p,q,a,b,y0,yend,ypi,t
-   end type
-
    interface
       pure real(c_double) function cbrt_c(x) bind(c,name='cbrt')
          import::c_double
@@ -134,15 +87,12 @@ contains
          a1=r1/sc;a2=r2/sc
       endif
       call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
-      if(status>=0.and.status<=2)then
+      if(status==0.or.status==1)then
          v1=v1*vscale;v2=v2*vscale
       endif
    end subroutine
 
-   ! The scalar path: one case by solve_case, or by the stages (rectangle_case)
-   ! where that does not apply. Agrees with excali_batch to rounding, statuses
-   ! and half flags included, except status 2 where its error estimate sits at
-   ! the threshold.
+   ! One case. Agrees with excali_batch to rounding, statuses and half flags included.
    subroutine excali_one(r1,r2,tof,direction,v1,v2,status,half,nrev,branch,plane_normal)
    real(dp),intent(in)          :: r1(3),r2(3),tof
    integer,intent(in)           :: direction
@@ -156,312 +106,55 @@ contains
    if(present(branch))br=branch
    if(abs(br)==1)then
       call solve_case(r1,r2,tof,direction,v1,v2,status,half,m,br)
-      if(status==0.or.status==5)return
+      if(status>=0)return
    endif
-   call rectangle_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
+   call special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
    end subroutine excali_one
 
-   ! One case through the stages (excali_rectangle.inc, shared with rectangle_block),
-   ! straight-line.
-   subroutine rectangle_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
+   ! What solve_case leaves: invalid input, lengths far from 1, and endpoints on one line
+   ! with the focus. Lengths are scaled by a power of four, so positions and velocities scale
+   ! exactly. At 180 degrees A = b = 0 and the plane comes from plane_normal: as r1 x r2 it
+   ! gets 1e-17 of its scale, which changes no digit of b and cancels in the velocities.
+   subroutine special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
    real(dp),intent(in)          :: r1(3),r2(3),tof
    integer,intent(in)           :: direction,m,br
    real(dp),intent(out)         :: v1(3),v2(3)
    integer,intent(out)          :: status,half
    real(dp),optional,intent(in) :: plane_normal(3)
-   type(frame) :: g
-   real(dp) :: x,c,hs,hc,wb,lb,ub,dd,de,rb,el
-   integer :: k,kd,kr
-   logical :: ready,near,fin,easy
-   v1=ieee_value(0.0_dp,ieee_quiet_nan);v2=v1;half=0;status=-1
+   real(dp) :: a1(3),a2(3),e1(3),e2(3),c(3),t,cn
+   integer :: k
+   v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;half=0;status=-1
    if(abs(direction)/=1.or.m<0.or.abs(br)/=1.or..not.(tof>0).or..not.ieee_is_finite(tof))return
-   call geometry(r1,r2,tof,direction,g,status,half,plane_normal)
-   if(status/=-4)return
-   ready=.false.;near=.false.;fin=.false.;easy=.false.;rb=0;kr=0;lb=0;ub=pi;hs=0;hc=1;dd=0;de=0;wb=0
-   if(m>0)then
-      call mrev_start(g,m,br,k,x,lb,ub,hs,hc,status,ready,easy)
-      if(status==5)return
-   else
-      call zero_rev_start(g,k,x,wb,fin,near,easy)
-      ready=x>0.or.k==0
-   endif
-   if(ready.and.k/=0)then
-      call rect_coordinate(k,x,m,g%y0,g%b,wb,lb,ub,kd,c,el,rb,hs,hc,easy)
-      ready=el>0;kr=kexp(el)
-      if(ready.and..not.fin)call rect_ratio(kd,c,hs,hc,kr,g%y0,merge(wb,g%yend,kd==-2),g%a,g%b,g%t,m,dd,de,easy)
-      if(ready)call rect_accept(kd,c,dd,hs,hc,k,x,ready)
-   endif
-   if(ready)then
-      status=merge(2,0,de>1e-8_dp*rb*pow2m(kr))     ! status 2: low confidence
-      if(k==0)then
-         k=1;x=0;hs=0;hc=1                           ! parabola
+   if(.not.(all(ieee_is_finite(r1)).and.all(ieee_is_finite(r2)).and.any(r1/=0).and.any(r2/=0)))return
+   k=exponent(max(maxval(abs(r1)),maxval(abs(r2))))/2
+   a1=scale(r1,-2*k);a2=scale(r2,-2*k);t=scale(tof,-3*k)
+   if(.not.(any(a1/=0).and.any(a2/=0).and.t>0.and.ieee_is_finite(t)))return
+   e1=a1/norm2(a1);e2=a2/norm2(a2);c=cross(e1,e2)
+   if(norm2(c)<32*epsilon(t))then
+      half=-1;status=-2
+      if(.not.present(plane_normal))return
+      if(norm2(e1+e2)>32*epsilon(t))then
+         status=-3;return
       endif
-   elseif(status==-4.and.m>0)then
-      call mrev_edge(g,m,br,k,x,hs,hc,status)
+      if(.not.all(ieee_is_finite(plane_normal)))return
+      cn=norm2(plane_normal)
+      if(cn<=0.or..not.ieee_is_finite(cn))return
+      c=plane_normal/cn
+      if(max(abs(dot_product(c,e1)),abs(dot_product(c,e2)))>64*epsilon(t))return
+      c=1e-17_dp*c
    endif
-   if(status>=0.and.status<=2)then
-      call velocities(g,r1,r2,direction,k,x,hs,hc,near,v1,v2)
-      if(.not.all(ieee_is_finite(v1)).or..not.all(ieee_is_finite(v2)))status=-4
-   endif
-   if(status<0.or.status>2)then
-      v1=ieee_value(0.0_dp,ieee_quiet_nan);v2=v1
-   endif
-
-   contains
-   include 'excali_rectangle.inc'
-   end subroutine rectangle_case
-
-
-   ! Multiple revolutions off the tables (|tau| > 0.9), in zeta about the
-   ! crowded pole: sin(x/2) = s0*sinh(zeta), x = v (short way) or pi-v,
-   ! y = yc*cosh(zeta)**2 and, term by term (full precision for any v*),
-   !   T = A*coth(zeta)**3/cos(x/2)**3 + sqrt(yc)*cosh(zeta)*(+-yc*cosh(zeta)**2*G(x) + a),
-   ! A = n*pi*|b|**1.5/4 (n = m short way, m+1 long way), G the m=0 F.
-   ! 1. v*: two 8-node ratios of 1/T'; t_min = T(v*) decides feasibility.
-   ! 2. Starter by the fold distance (t-t_min)/|t_min-A|: the fold series, the
-   !    pole layer A*coth**3 (cubics), or the body limit
-   !    4*theta*cos(x/2)**3 = n*pi +- (x+sin x) (body_x) with the fold quartic
-   !    (g_root); within 15% of R, no iteration.
-   ! 3. One 8-node rectangle at R/4 (in zeta for x < 1, pi-x above 3pi/4).
-   ! Returns the root in coordinate k (1: v, 2: pi-v) with its half-angle
-   ! functions; status 0, 1 (t = t_min), 2 (low confidence), 5 (t < t_min).
-   subroutine mrev_edge(g,m,br,k,x,hs,hc,status)
-   type(frame),intent(in) :: g
-   integer,intent(in)     :: m,br
-   integer,intent(out)    :: k,status
-   real(dp),intent(out)   :: x,hs,hc
-   real(dp) :: sd,yc,sy,s0,am,b15,t,ve,q,ze,lo,hi,zs,xs,tmin,t2z,t3z,pt,ut,sg,kk,dl,zx,th,d(0:3), &
-               err,z0,x0,e2,af,al,be,mm,cc,t2d,mc,dh,kap,db,em,w,x1,rr,el, &
-               fr(n1+2),fq(n1+2)
-   logical :: crowd
-   integer :: i,j,kz                               ! coordinate: 0 zeta, 1 x, 2 pi-x
-   t=g%t;sd=sign(1._dp,g%b);k=merge(1,2,g%b>0)
-   yc=merge(g%y0,g%yend,g%b>0);sy=sqrt(yc);s0=sqrt(yc/(2*abs(g%b)))
-   b15=abs(g%b)*sqrt(abs(g%b));mm=merge(m,m+1,g%b>0)*pi;am=mm*b15/4
-   x=0;hs=0;hc=1;status=-4
-   ! 1. v* (in x = v or pi-v): the large-m estimate ve, cos ve = b/(y0+b+sqrt(y0*ypi)),
-   ! limited by its small-m forms ((3m*pi*y0/b)**(1/3) short way, 2/((m+1)*pi) long way).
-   q=g%y0+g%b+sqrt(g%y0*g%ypi)
-   if(g%b>0)then
-      ve=min(2*asin(sqrt((g%y0+sqrt(g%y0*g%ypi))/(2*q))),cbrt_c(3*m*pi*g%y0/g%b))
+   call solve_case(a1,a2,t,direction,v1,v2,status,half,m,br,norm2(a1)*norm2(a2)*c)
+   if(status>=0)then
+      v1=scale(v1,-k);v2=scale(v2,-k)
    else
-      ve=max(2*asin(sqrt((g%ypi+sqrt(g%y0*g%ypi))/(2*q))),2/((m+1)*pi))
+      status=-4                                     ! v1, v2 are set again: solve_case leaves them undefined
+      v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1
    endif
-   ze=asinh(sin(ve/2)/s0)
-   kz=merge(0,1,ve<.2_dp.and.s0*sinh(ze+2)<.9_dp.and.s0*sinh(2-ze)<.14_dp)
-   if(kz==0)then
-      lo=ze-2;hi=ze+2
-   else
-      lo=ve/2;hi=min(2*ve,(ve+pi)/2)
-   endif
-   ! An 8-node ratio over [lo,hi] (within 4e-5 of R), then one at R/16 about
-   ! its result (exact to rounding); R = pi/2 in zeta, min(x,pi-x) in x.
-   ze=(lo+hi)/2;el=(hi-lo)/2
-   do i=1,2
-      do j=1,n1+2
-         call tprime(ze+el*u8(j),fr(j),fq(j))
-      enddo
-      call global_ratio(n1,fr(1:n1),fq(1:n1),fr(n1+2),fr(n1+1),ze-el,ze+el,ze+el*u8(1:n1),w8(1:n1)*el,ze,zs,err)
-      ze=zs;el=merge(pi/2,min(zs,pi-zs),kz==0)/16
-   enddo
-   if(kz==0)then
-      xs=2*asin(s0*sinh(zs))
-   else
-      xs=zs;zs=asinh(sin(xs/2)/s0)
-   endif
-   if(.not.(zs>0.and.xs>0.and.xs<pi))return
-   call tjet(zs,0,d,zx,th)
-   tmin=d(0);t2z=d(2);t3z=d(3)
-   status=5;pt=tmin/t                              ! one quantity for both tests
-   ! t = t_min within 32 ulps: tmin here is within 4e-15 (18 ulps) of the
-   ! exact minimum (mpmath), so a tighter band would call some t = t_min
-   ! infeasible.
-   if(pt>1+32*epsilon(pt))return
-   if(pt>=1-32*epsilon(pt))then
-      status=1;x=xs;call sincos_half(x,hs,hc);return
-   endif
-   ! 2. Starter: z0 in zeta, or x0 in x (z0 = 0 marks the x form).
-   ut=cbrt_c(pt);sg=sd*br*sqrt((1-pt)/(1+ut+ut*ut))  ! sg > 0: zeta > zeta*
-   crowd=sg<0;z0=0;x0=0
-   dl=(t-tmin)/abs(tmin-am)
-   ! Fold-series zone. Short way Delta < 0.003: errors are fine from 0.0005
-   ! to 0.1, with fewer status-2 flags below and a lower maximum error at
-   ! 0.003 and above. Long way Delta < 0.1: log-centred in its working
-   ! range 0.02-0.5 (4e-8..4e-5 errors at 0.015 and below).
-   if(dl<merge(.003_dp,.1_dp,g%b>0))then
-      kk=sqrt(6*tmin/t2z);z0=zs+kk*sg*(1-t3z*kk*sg/(6*t2z))
-   elseif(g%b>0)then
-      if(crowd)then
-         ! Pole layer coth**3 ~ 1+6e**(-2zeta) fitted at zeta*: 2w**3-D*w**2+1 = 0,
-         ! w = e**(zeta-zeta*); below zeta = 2.5 the exact layer a*coth**3 + b*cosh,
-         ! fitted at zeta*, with cosh at the layer-only root.
-         e2=exp(-2*zs);af=tmin/(1+18*e2)
-         z0=zs-log(depressed_max(-(t-af)/(6*af*e2),2._dp))
-         if(z0<2.5_dp)then
-            q=sinh(zs);rr=tanh(zs)
-            al=tmin*rr**3/(1+3/q**2);be=3*al/(rr*rr*q**3)
-            z0=atanh(cbrt_c(al/t))
-            z0=atanh(cbrt_c(al/(t-be*cosh(z0))))
-         endif
-      else
-         ! The body limit's root vb, final within 8*v* of the far pole;
-         ! otherwise its secant slope from v* sets the fold cubic
-         ! x + 1/(2x**2) = 1.5 + (t-t_min)/(al*v*), x = v/v*.
-         x0=body_x((t-am)/am,1/mm)
-         if(pi-x0>=8*xs)then
-            q=cos(xs/2);rr=mm+xs+sin(xs)
-            if(x0>1.001_dp*xs)then
-               al=(t-b15*rr/(4*q**3))/(x0-xs)
-            else
-               al=b15*(4*q**3+3*rr*sin(xs/2))/(8*q**4)    ! T_body'(v*)
-            endif
-            dh=1.5_dp+(t-tmin)/(al*xs)
-            x0=xs*(depressed_max(-dh*dh/3,.5_dp-2*dh**3/27)+dh/3)
-         endif
-      endif
-   else
-      cc=6*am*s0*s0;t2d=t2z*zx*zx;mc=min(6*cc/(xs**4*t2d),1._dp)
-      dh=(t-tmin)/(t2d*xs*xs/2)
-      if(crowd)then
-         if(t>am)z0=atanh(cbrt_c(am/t))
-         if(z0>0.and.z0<2.5_dp)then
-            continue                                  ! pole layer, exact
-         ! g-model thresholds log-centred in their working ranges: crowded
-         ! side 0.05-0.4, far side 0.05-0.25 (errors 2e-9..1e-4 at 0.35+).
-         elseif(mc>=.15_dp.or.(mc>=.05_dp.and.dl<1))then
-            z0=0;x0=xs*g_root(mc,dh,.false.)
-         elseif(t>am)then
-            z0=0;x0=cubic_pos(2*(t-am)/b15,2*cc/b15)
-         else
-            ! Body anchored at the minimum time, linear to the plateau: the
-            ! body root x1 by the quadratic through (0,am) and its minimum
-            ! (x_b,am*(1+em)), w = (am-t+tmin-tb)/(am-tb), tb = am*(1+em),
-            ! x1 = x_b*w/(1+sqrt(1-w)); slope (am-t+tmin-tb)/x1.
-            call body_min(1/mm,db,em)
-            w=min(max((t-tmin)/(am*em)+1,0._dp),1._dp)
-            al=-am*em*(1+sqrt(1-w))/db
-            x0=cubic_pos((t-am)/al,cc/al)
-         endif
-      else
-         if(mc>=.1_dp)x0=xs*g_root(mc,dh,.true.)
-         if(.not.(x0>0.and.x0<1.5_dp*xs))then
-            ! Body plus the layer term cc/d**2, offset to t_min at d*: the body
-            ! roots without the layer (x1) and with its value at d* (x0)
-            ! bracket the root; one linear interpolation of the residual.
-            kap=tmin-b15*(mm-xs-sin(xs))/(4*cos(xs/2)**3)-cc/xs**2
-            x1=body_x((t-kap-am)/am,-1/mm);x0=body_x((t-kap-am-cc/xs**2)/am,-1/mm)
-            rr=cc/x1**2;el=cc/x0**2-cc/xs**2
-            if(rr>el)x0=x0-(x1-x0)*el/(rr-el)
-         endif
-      endif
-   endif
-   if(z0>0)x0=2*asin(min(s0*sinh(z0),1._dp))
-   kz=1
-   if(x0<1)then
-      kz=0;if(.not.(z0>0))z0=asinh(sin(x0/2)/s0)
-   elseif(x0>.75_dp*pi)then
-      kz=2
-   endif
-   ! 3. One rectangle at L = R/4.
-   select case(kz)
-    case(0)
-      ze=z0;rr=min(z0,abs(z0-zs),pi/2,asinh(1/s0)-z0)
-    case(1)
-      ze=x0;rr=min(abs(x0-xs),pi-x0)
-    case default
-      ze=pi-x0;rr=min(abs(x0-xs),ze)
-   end select
-   el=rr/4;status=-4
-   if(.not.(el>0))return
-   do j=1,n1+2
-      call tval(ze+el*u8(j),fr(j),fq(j))
-   enddo
-   call global_ratio(n1,fr(1:n1),fq(1:n1),fr(n1+2),fr(n1+1),ze-el,ze+el,ze+el*u8(1:n1),w8(1:n1)*el,ze,x,err)
-   status=merge(2,0,err>5e-9_dp*rr)
-   if(kz==0)then
-      hs=s0*sinh(x);hc=sqrt((1-hs)*(1+hs));x=2*asin(hs)
-   else
-      call sincos_half(x,hs,hc)
-      if(kz==2)k=3-k
-   endif
-   if(.not.(x>0.and.x<pi))status=-4
-
-   contains
-
-      ! T and its first three zeta-derivatives at z in coordinate kc (0 zeta,
-      ! 1 x, 2 pi-x); zx = dzeta/dx, th = tanh(zeta).
-      subroutine tjet(z,kc,d,zx,th)
-         real(dp),intent(in)::z
-         integer,intent(in)::kc
-         real(dp),intent(out)::d(0:3),zx,th
-         real(dp)::sh,ch,u,cu,xv,r,w,cth(0:3),p(0:3),uj(0:3),gx(0:3),cj(0:3)
-         select case(kc)
-          case(0)
-            call shch(z,sh,ch);u=s0*sh;cu=sqrt((1-u)*(1+u));xv=2*asin(u)
-          case(1)
-            xv=z;call sincos_half(xv,u,cu)
-          case default
-            xv=pi-z;call sincos_half(z,cu,u)
-         end select
-         if(kc>0)then
-            sh=u/s0;ch=sqrt(1+sh*sh)
-         endif
-         r=1/(sh*sh);w=ch/sh
-         cth=[w,-r,2*w*r,-2*r*(r+2*w*w)]               ! coth
-         uj=s0*[sh,ch,sh,ch]                            ! sin(x/2)
-         w=cu*cu
-         ! A*coth**3*(1-u**2)**(-3/2)
-         p=jmul(jmul(jmul(cth,cth),cth),jcomp([1/(w*cu),-1.5_dp/(w*w*cu),3.75_dp/(w**3*cu),-13.125_dp/(w**4*cu)], &
-            [w,-2*uj(0)*uj(1),-2*(uj(1)**2+uj(0)*uj(2)),-2*(3*uj(1)*uj(2)+uj(0)*uj(3))]))
-         call f_derivs(xv,0,gx,2*u*cu,(cu-u)*(cu+u))  ! G and its x-derivatives
-         gx=jcomp(gx,jcomp([xv,2/cu,2*u/cu**3,2*(1+2*u*u)/cu**5],uj))
-         cj=[ch,sh,ch,sh]
-         d=am*p+sy*(sd*yc*jmul(jmul(jmul(cj,cj),cj),gx)+g%a*cj)
-         zx=cu/(2*s0*ch);th=sh/ch
-      end subroutine
-
-      ! f = 1/T' and f' in the v* coordinate (zeta, or x with the chain rule).
-      subroutine tprime(z,f,f1)
-         real(dp),intent(in)::z
-         real(dp),intent(out)::f,f1
-         real(dp)::d(0:3),zx,th,d1,d2
-         call tjet(z,kz,d,zx,th)
-         d1=d(1);d2=d(2)
-         if(kz==1)then
-            d2=d(2)*zx*zx-d(1)*th*(.25_dp+zx*zx);d1=d(1)*zx
-         endif
-         f=1/d1;f1=-d2*f*f
-      end subroutine
-
-      ! f = 1/(T-t) and f' in the rectangle's coordinate.
-      subroutine tval(z,f,f1)
-         real(dp),intent(in)::z
-         real(dp),intent(out)::f,f1
-         real(dp)::d(0:3),zx,th
-         call tjet(z,kz,d,zx,th)
-         if(kz>0)d(1)=d(1)*zx*(3-2*kz)
-         f=1/(d(0)-t);f1=-d(1)*f*f
-      end subroutine
-
-   end subroutine mrev_edge
-
-   ! Derivatives (orders 0-3) of a product, and of h(u(z)) from the outer
-   ! derivatives h at u(z) (Faa di Bruno).
-   pure function jmul(a,b) result(c)
-      real(dp),intent(in)::a(0:3),b(0:3)
-      real(dp)::c(0:3)
-      c=[a(0)*b(0),a(1)*b(0)+a(0)*b(1),a(2)*b(0)+2*a(1)*b(1)+a(0)*b(2),a(3)*b(0)+3*(a(2)*b(1)+a(1)*b(2))+a(0)*b(3)]
-   end function
-
-   pure function jcomp(h,u) result(c)
-      real(dp),intent(in)::h(0:3),u(0:3)
-      real(dp)::c(0:3)
-      c=[h(0),h(1)*u(1),h(2)*u(1)**2+h(1)*u(2),h(3)*u(1)**3+3*h(2)*u(1)*u(2)+h(1)*u(3)]
-   end function
+   end subroutine special_case
 
    ! Body limit Q(x) = (1+mu*(x+sin x))/cos(x/2)**3 = 1+e, x = v (short way,
    ! mu = 1/M) or pi-v (long way, mu = -1/M, side x > x_b of the minimum), from
-   ! the bt tables (gen_rectangle_tables.py): x/xq or (x-x_b)/(xq-x_b) below pi/2,
+   ! the bt tables (gen_nearly_closed.py): x/xq or (x-x_b)/(xq-x_b) below pi/2,
    ! cos(x/2)/c0, c0 = Q**(-1/3), above; within 3e-4 of min(x-x_b, pi-x).
    pure real(dp) function body_x(e,mu) result(x)
       real(dp),intent(in)::e,mu
@@ -545,11 +238,9 @@ contains
       endif
    end function
 
-
    ! The batch path: excali_one's arguments per case, in blocks of nb
-   ! (batch_block): solve_block takes most cases as vectorized loops,
-   ! rectangle_block the rest stage by stage. Agrees with
-   ! excali_one (see there). One case runs excali_one itself.
+   ! (batch_block): solve_block takes most cases as vectorized loops, excali_one
+   ! the rest one by one. Agrees with excali_one to rounding.
    subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu)
    integer,intent(in)   :: n
    real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
@@ -607,26 +298,18 @@ contains
    endif
 
    contains
-   ! One block: solve_block, then rectangle_block on the cases it leaves.
+   ! One block: solve_block, then excali_one on the cases it leaves.
    subroutine batch_block(i0)
       integer,intent(in)::i0
-      integer::nc,j,k,m,ix(nb),dg(nb),mg(nb),bg(nb),sg(nb),hg(nb)
-      real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb),tb(nb)
+      integer::nc,j
+      real(dp)::tb(nb)
       nc=min(nb,n-i0+1)
       tb(1:nc)=tof(i0:i0+nc-1)*s
       call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
-      m=0
       do j=i0,i0+nc-1
-         if(status(j)==0.or.status(j)==5)cycle
-         m=m+1;ix(m)=j
-         p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tb(j-i0+1);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
+         if(status(j)/=0.and.status(j)/=5) &
+            call excali_one(r1(:,j),r2(:,j),tb(j-i0+1),direction(j),v1(:,j),v2(:,j),status(j),half(j),nrev(j),branch(j))
       enddo
-      if(m>0)then
-         call rectangle_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
-         do j=1,m
-            k=ix(j);v1(:,k)=w1(:,j);v2(:,k)=w2(:,j);status(k)=sg(j);half(k)=hg(j)
-         enddo
-      endif
       call scale_back(i0,i0+nc-1)
    end subroutine
    subroutine scale_back(i0,i1)
@@ -634,7 +317,7 @@ contains
       integer::j
       if(s==1)return
       do j=i0,i1
-         if(status(j)>=0.and.status(j)<=2)then
+         if(status(j)==0.or.status(j)==1)then
             v1(:,j)=v1(:,j)*s;v2(:,j)=v2(:,j)*s
          endif
       enddo
@@ -670,400 +353,9 @@ contains
    !$omp atomic write
    !$    saved(q)=cost
    !$ end function
-
-   ! nc <= nb cases (any kind; in the batch, those solve_block leaves) through
-   ! excali_one's stages, one loop per stage so independent cases overlap.
-   subroutine rectangle_block(nc,r1c,r2c,tofc,dirc,v1c,v2c,statc,halfc,nrev,branch)
-   integer,intent(in)   :: nc
-   real(dp),intent(in)  :: r1c(3,nc),r2c(3,nc),tofc(nc)
-   integer,intent(in)   :: dirc(nc),nrev(nc),branch(nc)
-   real(dp),intent(out) :: v1c(3,nc),v2c(3,nc)
-   integer,intent(out)  :: statc(nc),halfc(nc)
-   type(frame) :: gc(nb)
-   real(dp) :: xc(nb),cc(nb),hsc(nb),hcc(nb),wbc(nb),lbc(nb),ubc(nb),ddc(nb),dec(nb),rbc(nb),elc
-   integer :: kc(nb),kd(nb),krc(nb),j
-   logical :: ready(nb),nearc(nb),finc(nb),easyc(nb)
-   ! Stage 1: geometry; the multi-revolution tables.
-   do j=1,nc
-      ready(j)=.false.;nearc(j)=.false.;easyc(j)=.false.;halfc(j)=0;statc(j)=-1;rbc(j)=0;krc(j)=0
-      if(abs(dirc(j))/=1.or.nrev(j)<0.or.abs(branch(j))/=1.or..not.(tofc(j)>0) &
-         .or..not.ieee_is_finite(tofc(j)))cycle
-      call geometry(r1c(:,j),r2c(:,j),tofc(j),dirc(j),gc(j),statc(j),halfc(j))
-      if(statc(j)/=-4)cycle
-      lbc(j)=0;ubc(j)=pi;finc(j)=.false.
-      if(nrev(j)>0)call mrev_start(gc(j),nrev(j),branch(j),kc(j),xc(j),lbc(j),ubc(j),hsc(j),hcc(j),statc(j),ready(j),easyc(j))
-   enddo
-   ! Stage 2: the zero-revolution region selector (its own loop: inside the
-   ! geometry loop it costs 5-10 ns per solve in code generation), then the
-   ! rectangle's coordinate, centre and half-width.
-   do j=1,nc
-      if(statc(j)/=-4.or.nrev(j)>0)cycle
-      call zero_rev_start(gc(j),kc(j),xc(j),wbc(j),finc(j),nearc(j),easyc(j))
-      ready(j)=xc(j)>0.or.kc(j)==0
-   enddo
-   do j=1,nc
-      if(.not.ready(j).or.kc(j)==0)cycle
-      call rect_coordinate(kc(j),xc(j),nrev(j),gc(j)%y0,gc(j)%b,wbc(j),lbc(j),ubc(j),kd(j),cc(j),elc,rbc(j),hsc(j),hcc(j),easyc(j))
-      ready(j)=elc>0;krc(j)=kexp(elc)
-   enddo
-   ! Stage 3: one rectangle each, then its acceptance.
-   do j=1,nc
-      ddc(j)=0;dec(j)=0
-      if(ready(j).and.kc(j)/=0.and..not.finc(j))call rect_ratio(kd(j),cc(j),hsc(j),hcc(j),krc(j),gc(j)%y0,merge(wbc(j),gc(j)%yend,kd(j)==-2),gc(j)%a,gc(j)%b, &
-         gc(j)%t,nrev(j),ddc(j),dec(j),easyc(j))
-   enddo
-   do j=1,nc
-      if(ready(j).and.kc(j)/=0)call rect_accept(kd(j),cc(j),ddc(j),hsc(j),hcc(j),kc(j),xc(j),ready(j))
-   enddo
-   ! Stage 4: multiple revolutions off the tables (mrev_edge), then velocities.
-   do j=1,nc
-      if(ready(j))then
-         ! Status 2: solved, low confidence. The error estimate de (relative to
-         ! the half-width L) exceeds 1e-8 of the singularity bound R: a starter
-         ! or width regression. Never observed; the tests assert it.
-         statc(j)=merge(2,0,dec(j)>1e-8_dp*rbc(j)*pow2m(krc(j)))
-         if(kc(j)==0)then
-            kc(j)=1;xc(j)=0;hsc(j)=0;hcc(j)=1              ! parabola
-         endif
-      elseif(statc(j)==-4.and.nrev(j)>0)then
-         call mrev_edge(gc(j),nrev(j),branch(j),kc(j),xc(j),hsc(j),hcc(j),statc(j))
-      endif
-      if(statc(j)>=0.and.statc(j)<=2)then
-         call velocities(gc(j),r1c(:,j),r2c(:,j),dirc(j),kc(j),xc(j),hsc(j),hcc(j),nearc(j),v1c(:,j),v2c(:,j))
-         if(.not.all(ieee_is_finite(v1c(:,j))).or..not.all(ieee_is_finite(v2c(:,j))))statc(j)=-4
-      endif
-      if(statc(j)<0.or.statc(j)>2)then
-         v1c(:,j)=ieee_value(0.0_dp,ieee_quiet_nan);v2c(:,j)=v1c(:,j)
-      endif
-   enddo
-
-   ! The stages' steps (internal, so the compiler inlines them).
-   contains
-   include 'excali_rectangle.inc'
-   end subroutine rectangle_block
-
    include 'excali_solve_block.inc'
    include 'excali_solve_case.inc'
-
-
-   ! The ratio over [lo,hi] with an n-node rule (nodes xn, weights wn including
-   ! the half-width), f and fp at the nodes, fa and fb at the ends: root =
-   ! c + Q[((v-c)f)']/Q[f'] about any centre c near the root; err =
-   ! |Q2/Q0-(Q1/Q0)**2|/(hi-lo), zero for a pure pole.
-   pure subroutine global_ratio(n,f,fp,fa,fb,lo,hi,xn,wn,c,root,err)
-      integer,intent(in)::n
-      real(dp),intent(in)::f(n),fp(n),fa,fb,lo,hi,xn(n),wn(n),c
-      real(dp),intent(out)::root,err
-      real(dp)::q0,q1,q2,e(n),d
-      integer::j
-      e=xn-c
-      q0=fb-fa-sum(wn*fp)
-      q1=(hi-c)*fb-(lo-c)*fa-sum(wn*(f+e*fp))
-      q2=(hi-c)**2*fb-(lo-c)**2*fa-sum(wn*e*(2*f+e*fp))
-      d=q1/q0;root=c+d
-      err=abs(q2/q0-d*d)/(hi-lo)
-      if(.not.(abs(d)<huge(d)))then
-         ! A node or end where f is infinite is the root itself (see rect_ratio).
-         if(.not.(abs(fa)<huge(fa)))root=lo
-         if(.not.(abs(fb)<huge(fb)))root=hi
-         do j=1,n
-            if(.not.(abs(f(j))<huge(f(j))))root=xn(j)
-         enddo
-         if(abs(root-c)<huge(root))err=0
-      endif
-   end subroutine
-
-   ! One rectangle on [c-L,c+L], L=2**(-kr): 8 Gauss-Legendre nodes, or the
-   ! easy 4-point Gauss-Lobatto rule, plus the ends, in coordinate kind1
-   ! (0: X=k*x**2 series; 1: v; 2: pi-v; -1: w; -2: xi=wb-w). dd=Q1/Q0 is the
-   ! root's offset, de=|Q2/Q0-dd**2| the error estimate.
-   pure subroutine rect_ratio(kind1,c,hs,hc,kr,y0,yend,a,b,t,m,dd,de,easy)
-      integer,intent(in)::kind1,kr,m
-      logical,intent(in)::easy
-      real(dp),intent(in)::c,hs,hc,y0,yend,a,b,t
-      real(dp),intent(out)::dd,de
-      real(dp),dimension(n1+2)::uu,wq,ct,st,f,f1
-      real(dp)::pn,pd,dpn,dpd,rpd,x2
-      real(dp)::el,q0,q1,q2,r0,r1,r2,fa,fb,x,sh,ch,sn,cn,rs,yv,y1,ff,ff1,q,g,g1,ser,ser1,pk,y00,ab,mt,sb,cb
-      integer::np,j
-      logical::lw,us
-      el=pow2m(kr)
-      if(easy)then
-         np=4;uu(1:4)=u4;wq(1:4)=w4
-      else
-         np=n1+2;uu=u8;wq=w8
-      endif
-      if(kr>kmax)then
-         ! Below 2**-62 (xi ~ t**2 at the shortest times): cos=cosh=1 and
-         ! sin=sinh=L*u/2 to rounding.
-         ct=1;st=el*uu/2
-      elseif(easy)then
-         if(kind1<0)then
-            ct(1:4)=ch4f(:,kr);st(1:4)=sh4f(:,kr)
-         elseif(kind1>0)then
-            ct(1:4)=c4f(:,kr);st(1:4)=s4f(:,kr)
-         endif
-      elseif(kind1<0)then
-         ct=ch8f(:,kr);st=sh8f(:,kr)
-      elseif(kind1>0)then
-         ct=c8f(:,kr);st=s8f(:,kr)
-      endif
-      select case(kind1)
-      case(0)
-         do j=1,np
-            x=c+el*uu(j)
-            x2=x*x
-            ser=((c7(1)+x*c7(2))+x2*(c7(3)+x*c7(4)))+x2*x2*((c7(5)+x*c7(6))+x2*(c7(7)+x*c7(8)))
-            ser1=((c7(2)+x*2*c7(3))+x2*(3*c7(4)+x*4*c7(5)))+x2*x2*((5*c7(6)+x*6*c7(7))+x2*7*c7(8))
-            yv=y0+b*x*ser;y1=b*(ser+x*ser1)
-            pn=((((mp5(6)*x+mp5(5))*x+mp5(4))*x+mp5(3))*x+mp5(2))*x+mp5(1)
-            pd=((((mq5(6)*x+mq5(5))*x+mq5(4))*x+mq5(3))*x+mq5(2))*x+1
-            dpn=(((5*mp5(6)*x+4*mp5(5))*x+3*mp5(4))*x+2*mp5(3))*x+mp5(2)
-            dpd=(((5*mq5(6)*x+4*mq5(5))*x+3*mq5(4))*x+2*mq5(3))*x+mq5(2)
-            rpd=1/pd;ff=pn*rpd;ff1=(dpn-ff*dpd)*rpd
-            q=sqrt(yv);g=yv*ff+a
-            f(j)=1/(q*g-t)
-            f1(j)=-(.5_dp*y1/q*g+q*(y1*ff+yv*ff1))*f(j)**2
-         enddo
-      case(1,2)
-         ! y = y0+2b*sin(v/2)**2 or yend-2b*cos(v/2)**2; v=pi-x swaps them.
-         us=(kind1==1).eqv.(b>=0)
-         y00=merge(y0,yend,b>=0);ab=2*abs(b)
-         pk=1;if(kind1==2)pk=-1
-         mt=merge(m*pi,(m+1)*pi,kind1==1)
-         do j=1,np
-            x=c+el*uu(j)
-            sh=hs*ct(j)+hc*st(j);ch=hc*ct(j)-hs*st(j)
-            sn=2*sh*ch;cn=(ch-sh)*(ch+sh);rs=1/sn
-            yv=y00+ab*merge(sh,ch,us)**2
-            y1=pk*b*sn
-            ff=(pk*(x-sn*cn)+mt)*rsqrt2*rs**3
-            ff1=(pk*sqrt2-3*cn*ff)*rs
-            q=sqrt(yv);g=yv*ff+a
-            f(j)=1/(q*g-t)
-            f1(j)=-(.5_dp*y1/q*g+q*(y1*ff+yv*ff1))*f(j)**2
-         enddo
-      case(-2)
-         ! xi = wb-w, the distance from the short-way branch point (yend
-         ! carries wb): y = 2b*sinh(wb-xi/2)*sinh(xi/2) keeps full relative
-         ! precision as y -> 0; sinh(w), cosh(w) by angle addition.
-         call shch(yend,sb,cb)
-         do j=1,np
-            x=c+el*uu(j)
-            sh=hs*ct(j)+hc*st(j);ch=hc*ct(j)+hs*st(j)
-            sn=sb*(1+2*sh*sh)-cb*2*sh*ch;cn=cb*(1+2*sh*sh)-sb*2*sh*ch   ! sinh(w), cosh(w)
-            yv=2*b*(sb*ch-cb*sh)*sh;y1=b*sn
-            call fhyp_d(yend-x,sn,cn,ff,ff1)
-            q=sqrt(yv);g=yv*ff+a
-            f(j)=1/(q*g-t)
-            f1(j)=-(.5_dp*y1/q*g+q*(y1*ff-yv*ff1))*f(j)**2
-         enddo
-      case default
-         lw=b<0                       ! w >= xser here: the X series covers smaller w
-         do j=1,np
-            x=c+el*uu(j)
-            sh=hs*ct(j)+hc*st(j);ch=hc*ct(j)+hs*st(j)
-            sn=2*sh*ch;cn=1+2*sh**2;rs=1/sn
-            yv=y0-2*b*sh**2;y1=-b*sn
-            q=sqrt(yv)
-            if(lw)then
-               ! Cancellation-free long-way hyperbolic form and its derivative.
-               g=((y0+b)*cn-b)*rs**2-yv*x*rs**3
-               g1=(y0+b)*rs-2*((y0+b)*cn-b)*cn*rs**3-(y1*x+yv)*rs**3+3*yv*x*cn*rs**4
-               f(j)=1/(q*g*rsqrt2-t)
-               f1(j)=-(.5_dp*y1/q*g+q*g1)*rsqrt2*f(j)**2
-            else
-               ff=(sn*cn-x)*rsqrt2*rs**3
-               ff1=(sqrt2-3*cn*ff)*rs
-               g=yv*ff+a
-               f(j)=1/(q*g-t)
-               f1(j)=-(.5_dp*y1/q*g+q*(y1*ff+yv*ff1))*f(j)**2
-            endif
-         enddo
-      end select
-      ! Q[g'] = g(c+L)-g(c-L) - L*sum w g'(x) for g = f, (x-c)f, (x-c)**2 f;
-      ! dd=Q1/Q0 is the root's offset. de=|Q2/Q0-dd**2| vanishes for a single
-      ! pole: it monitors the result (status 2 when large), it never re-solves.
-      ! Two interleaved partial sums shorten the dependent chain.
-      fb=f(np-1);fa=f(np)
-      if(easy)then
-         ! 4-point Gauss-Lobatto in closed form (times 6)
-         q0=6*(fb-fa)-el*(5*(f1(1)+f1(2))+(f1(3)+f1(4)))
-         q1=5*((fb+fa)-(f(1)+f(2)))-el*(s5*(f1(1)-f1(2))+(f1(3)-f1(4)))
-         q2=4*(fb-fa)-2*s5*(f(1)-f(2))-el*((f1(1)+f1(2))+(f1(3)+f1(4)))
-         dd=q1/q0;de=el*el*abs(q2/q0-dd*dd);dd=el*dd
-      else
-      q0=0;q1=0;q2=0;r0=0;r1=0;r2=0
-      do j=1,merge(np-1,np-3,easy),2
-         x=el*uu(j)
-         q0=q0+wq(j)*f1(j)
-         q1=q1+wq(j)*(x*f1(j)+f(j))
-         q2=q2+wq(j)*x*(x*f1(j)+2*f(j))
-         x=el*uu(j+1)
-         r0=r0+wq(j+1)*f1(j+1)
-         r1=r1+wq(j+1)*(x*f1(j+1)+f(j+1))
-         r2=r2+wq(j+1)*x*(x*f1(j+1)+2*f(j+1))
-      enddo
-      q0=fb-fa-el*(q0+r0)
-      q1=el*(fb+fa)-el*(q1+r1)
-      q2=el*el*(fb-fa)-el*(q2+r2)
-      dd=q1/q0
-      de=abs(q2/q0-dd*dd)
-      endif
-      if(.not.(abs(dd)<huge(dd)))then
-         ! T-t rounded to exactly 0 at a node or end (f infinite, the ratio
-         ! NaN): that point is the root to rounding. Without FMA contraction
-         ! (x86-64 baseline builds) this happens near t_min, where T-t is
-         ! tiny across the rectangle; with FMA, q*g-t is never exactly 0.
-         dd=huge(dd)
-         do j=1,np
-            if(.not.(abs(f(j))<huge(f(j))))then
-               dd=el*uu(j);de=0
-            endif
-         enddo
-      endif
-      if(.not.(de==de))de=huge(de)
-   end subroutine
-
-
-
-   ! Half-angle functions hs,hc (sin/cos, or sinh/cosh for kind1<0) carried
-   ! to the new centre x=c+2h by angle addition; the Taylor series of the
-   ! shift is exact to rounding for |h|<1/4. A result that cancels is
-   ! recomputed at x.
-   pure subroutine rotate(kind1,x,h,hs,hc)
-      integer,intent(in)::kind1
-      real(dp),intent(in)::x,h
-      real(dp),intent(inout)::hs,hc
-      real(dp)::s,c,q,r
-      if(kind1==0)return
-      if(abs(h)<.25_dp)then
-         q=h*h;if(kind1>0)q=-q
-         call taylor_sc(h,q,s,c)
-      elseif(kind1>0)then
-         s=sin(h);c=cos(h)
-      else
-         call shch(h,s,c)
-      endif
-      q=hs;r=hc
-      hs=q*c+hc*s
-      if(kind1>0)then
-         hc=hc*c-q*s
-      else
-         hc=hc*c+q*s
-      endif
-      if(abs(hs)<abs(q)/4.or.abs(hc)<abs(r)/4)then
-         if(kind1>0)then
-            hs=sin(x/2);hc=cos(x/2)
-         else
-            call shch(x/2,hs,hc)
-         endif
-      endif
-   end subroutine
-
-   !> F and its first three derivatives in v (elliptic, m revolutions), from
-   !! s = sin(v) and c = cos(v): the parabolic series below xser for m = 0,
-   !! else the closed form.
-   pure subroutine f_derivs(x,m,f,s,c)
-   real(dp),intent(in)  :: x,s,c
-   integer,intent(in)   :: m
-   real(dp),intent(out) :: f(0:3)
-   real(dp) :: r,g(0:3),xx
-   integer  :: j
-   if(m==0.and.x<xser)then
-      ! Parabolic series G(X), X=x**2, with Taylor coefficients g(j)=G^(j)/j!.
-      xx=x*x;g=0;g(0)=pser(1)
-      do j=2,np_ser
-         g(3)=g(3)*xx+g(2);g(2)=g(2)*xx+g(1);g(1)=g(1)*xx+g(0);g(0)=g(0)*xx+pser(j)
-      enddo
-      g=g/sqrt2
-      f(0)=g(0);f(1)=2*x*g(1);f(2)=8*x*x*g(2)+2*g(1);f(3)=48*x**3*g(3)+24*x*g(2)
-   else
-      ! Closed form and the ODE  s*F' + 3*c*F = sqrt2  (s'=c, c'=-s).
-      r=1/s
-      f(0)=(x+m*pi-s*c)/sqrt2*r**3
-      f(1)=(sqrt2-3*c*f(0))*r
-      f(2)=(3*s*f(0)-4*c*f(1))*r
-      f(3)=(3*c*f(0)+7*s*f(1)-5*c*f(2))*r
-   endif
-   end subroutine f_derivs
-
-   !> T and its first three derivatives in v (elliptic), from sh, ch =
-   !! sin(v/2), cos(v/2).
-   pure subroutine time_derivs(x,m,y0,yend,a,b,d,sh,ch)
-   real(dp),intent(in)  :: x,y0,yend,a,b,sh,ch
-   integer,intent(in)   :: m
-   real(dp),intent(out) :: d(0:3)
-   real(dp) :: s,c,y,y1,y2,y3,f(0:3),q,q1,q2,q3,p,p1,p2,p3
-   c=(ch-sh)*(ch+sh)
-   if(b>=0)then
-      y=y0+2*b*sh*sh
-   else
-      y=yend-2*b*ch*ch
-   endif
-   s=2*sh*ch
-   y1=b*s;y2=b*c;y3=-b*s
-   call f_derivs(x,m,f,s,c)
-   q=sqrt(y);q1=y1/(2*q);q2=(y2/2-q1*q1)/q;q3=(y3/2-3*q1*q2)/q
-   p=y*f(0)+a;p1=y1*f(0)+y*f(1);p2=y2*f(0)+2*y1*f(1)+y*f(2)
-   p3=y3*f(0)+3*y2*f(1)+3*y1*f(2)+y*f(3)
-   d(0)=q*p
-   d(1)=q1*p+q*p1
-   d(2)=q2*p+2*q1*p1+q*p2
-   d(3)=q3*p+3*q2*p1+3*q1*p2+q*p3
-   end subroutine time_derivs
-
-   ! sinh and cosh together: Taylor series below 1/2 (exact to rounding),
-   ! otherwise one exp. A separate sinh/cosh pair costs about twice as much
-   ! in some libms (glibc).
-   elemental subroutine shch(x,s,c)
-      real(dp),intent(in)::x
-      real(dp),intent(out)::s,c
-      real(dp)::q,e
-      if(abs(x)<.5_dp)then
-         call taylor_sc(x,x*x,s,c)
-      elseif(abs(x)<700)then
-         e=exp(x);q=1/e
-         s=(e-q)/2;c=(e+q)/2
-      else
-         s=sinh(x);c=cosh(x)
-      endif
-   end subroutine
-
-   ! Taylor series of sin, cos (q = -x**2) or sinh, cosh (q = x**2), exact to
-   ! rounding for |x| < 1/2.
-   elemental subroutine taylor_sc(x,q,s,c)
-      real(dp),intent(in)::x,q
-      real(dp),intent(out)::s,c
-      real(dp)::e,w
-      e=q*q;w=e*e
-      s=x*(1+q*(((rf(3)+q*rf(5))+e*(rf(7)+q*rf(9)))+w*(rf(11)+q*rf(13))))
-      c=1+q*(((rf(2)+q*rf(4))+e*(rf(6)+q*rf(8)))+w*((rf(10)+q*rf(12))+e*rf(14)))
-   end subroutine
-
-   ! sin(c/2) and cos(c/2) for 0<=c<=pi from polynomials: reduction
-   ! to |y|<=pi/4 (pi/2-c/2 is exact there, Sterbenz) and Taylor polynomials
-   ! (truncation below 5e-17). Other c use the intrinsics.
-   elemental subroutine sincos_half(c,s,co)
-      real(dp),intent(in)::c
-      real(dp),intent(out)::s,co
-      real(dp),parameter::pio2_hi=1.5707963267948966_dp,pio2_lo=6.123233995736766e-17_dp
-      real(dp)::y,z,ps,pc,w,v
-      if(.not.(c>=0.and.c<=pi))then
-         s=sin(c/2);co=cos(c/2);return
-      endif
-      y=c/2
-      if(y>pio2_hi/2)y=(pio2_hi-y)+pio2_lo
-      z=y*y
-      w=z*z;v=w*w
-      ps=y+y*z*(((-rf(3)+z*rf(5))+w*(-rf(7)+z*rf(9)))+v*((-rf(11)+z*rf(13))-w*rf(15)))
-      pc=1+z*(((-rf(2)+z*rf(4))+w*(-rf(6)+z*rf(8)))+v*((-rf(10)+z*rf(12))+w*(-rf(14)+z*rf(16))))
-      if(c/2>pio2_hi/2)then
-         s=pc;co=ps
-      else
-         s=ps;co=pc
-      endif
-   end subroutine
+   include 'excali_nearly_closed.inc'
 
    ! 2**(-k) (|k|<1000) and 1-exponent(x) (x>0) from the bit pattern;
    ! gfortran implements the scale/exponent intrinsics as library calls.
@@ -1085,73 +377,6 @@ contains
       else
          k=huge(k)
       endif
-   end function
-
-   ! Natural logarithm to ~1e-9 relative: exponent bits, mantissa reduced to
-   ! [sqrt(1/2),sqrt(2)], and the atanh series in z=(m-1)/(m+1), |z|<0.18.
-   elemental real(dp) function rlog(x) result(y)
-      real(dp),intent(in)::x
-      real(dp),parameter::ln2=log(2._dp)
-      integer(int64)::i,e
-      real(dp)::m,z,q
-      if(.not.(ieee64.and.x>=tiny(x).and.x<=huge(x)))then
-         y=log(x);return
-      endif
-      i=transfer(x,i);e=shiftr(i,52)-1023
-      m=transfer(ior(iand(i,4503599627370495_int64),4607182418800017408_int64),m)
-      if(m>sqrt2)then
-         m=m/2;e=e+1
-      endif
-      z=(m-1)/(m+1);q=z*z
-      y=e*ln2+2*z*(1+q*(1._dp/3+q*(.2_dp+q*(1._dp/7+q*(1._dp/9)))))
-   end function
-
-   ! Cube root to ~2e-5 for starters and table coordinates (the contour sets
-   ! the accuracy): exponent/3 bit estimate (3%) and one Halley correction; a
-   ! second correction (fine) gives ~1e-15.
-   elemental real(dp) function rcbrt(x,fine) result(y)
-      real(dp),intent(in)::x
-      logical,optional,intent(in)::fine
-      real(dp)::w,r
-      if(.not.(ieee64.and.x>=tiny(x).and.x<=huge(x)))then
-         y=cbrt_c(x);return
-      endif
-      y=transfer(transfer(x,0_int64)/3+3071306045661749710_int64,y)
-      w=1/y;r=(x*w)*(w*w)
-      y=y*(1+2*r)/(2+r)
-      if(present(fine))then
-         if(fine)then
-            w=1/y;r=(x*w)*(w*w)
-            y=y*(1+2*r)/(2+r)
-         endif
-      endif
-   end function
-
-   ! Zero-revolution elliptic root v from tabe at tau in [-0.9,1-1e-6] (grid
-   ! uniform in sign(tau)*(1-sqrt(1-|tau|)), clamped beyond 1-1e-6) and s in
-   ! [0,1], by local 4x4 cubic Lagrange interpolation: side 1 (t>=T(pi/2))
-   ! v=pi-s*sc*A, side 2 v=sqrt(B*sc) (sc from zero_rev_start). 0 outside.
-   pure real(dp) function table_ve(tau,s,sc,side) result(v)
-      real(dp),intent(in)::tau,s,sc
-      integer,intent(in)::side
-      real(dp)::u,wt(4),ws(4),r(4)
-      integer::i,j
-      v=0
-      u=min(sign(1-sqrt(1-abs(tau)),tau),tabe_z1)
-      if(.not.(u>=tabe_z0.and.s>=0.and.s<=1))return
-      u=(u-tabe_z0)*((tabe_nt-1)/(tabe_z1-tabe_z0))
-      i=min(max(int(u)-1,0),tabe_nt-4);call lagrange4(u-i,wt)
-      u=s*(tabe_ns-1)
-      j=min(max(int(u)-1,0),tabe_ns-4);call lagrange4(u-j,ws)
-      ! Four independent column sums, then one combination (short chains).
-      r=wt(1)*tabe(i+1,j+1:j+4,side)+wt(2)*tabe(i+2,j+1:j+4,side)+wt(3)*tabe(i+3,j+1:j+4,side)+wt(4)*tabe(i+4,j+1:j+4,side)
-      u=(ws(1)*r(1)+ws(2)*r(2))+(ws(3)*r(3)+ws(4)*r(4))
-      if(side==1)then
-         v=pi-s*sc*u
-      else
-         v=sqrt(max(u*sc,0._dp))
-      endif
-      if(.not.(v>0.and.v<pi))v=0
    end function
 
    ! Long-way elliptic root as d=pi-v toward tau -> -1, th=t/|b|**1.5,
@@ -1205,171 +430,6 @@ contains
          y=sign(2*m*cosh(log(abs(c)+sqrt(c*c-1))/3),c)
       endif
    end function
-
-   ! Hyperbolic table starter for u=t/tp in [0.1,0.99] on a grid in sqrt|tau|
-   ! (clamped at 1-1e-6, where the limit w/wb -> sqrt(1-u**2) is regular):
-   ! w**2 = tabh*(1-u)*wn**2 with L=1-log(u), wn=L on the long way and
-   ! wn**2 = L**2*(1-exp(-wb**2/L**2)) on the short way (wb the branch point).
-   pure real(dp) function table_w(tau,u,wb) result(w)
-      real(dp),intent(in)::tau,u,wb
-      real(dp)::r,l2,z,s,c,g,wt(4),ws(4),cl(4)
-      integer::i,j,h
-      w=0
-      if(.not.(u>=tabh_u0.and.u<=.99_dp))return
-      h=merge(1,2,tau>0)
-      g=min(sqrt(abs(tau))*((tab_n-1)/tabh_s1),tab_n-1._dp)
-      i=min(max(int(g)-1,0),tab_n-4);call lagrange4(g-i,wt)
-      g=(u-tabh_u0)*((tab_n-1)/(1-tabh_u0))
-      j=min(max(int(g)-1,0),tab_n-4);call lagrange4(g-j,ws)
-      cl=wt(1)*tabh(i+1,j+1:j+4,h)+wt(2)*tabh(i+2,j+1:j+4,h)+wt(3)*tabh(i+3,j+1:j+4,h)+wt(4)*tabh(i+4,j+1:j+4,h)
-      r=(ws(1)*cl(1)+ws(2)*cl(2))+(ws(3)*cl(3)+ws(4)*cl(4))
-      l2=(1-rlog(u))**2
-      if(wb>0)then
-         z=wb*wb/l2
-         if(z<1)then
-            call shch(z/2,s,c);l2=l2*2*s*(c-s)          ! 1-exp(-z) without cancellation
-         else
-            l2=l2*(1-exp(-z))
-         endif
-      endif
-      w=sqrt(max(r*(1-u)*l2,0._dp))
-      if(wb>0.and..not.(w<wb))w=0
-      if(.not.(w>0))w=0
-   end function
-
-   ! Near the parabola, X = k*x**2 (v**2 for an ellipse, -w**2 for a
-   ! hyperbola) from the series T = T0 + T1*X + T2*X**2 + ..., with
-   ! y = y0 + b*X*(1/2 - X/24 + ...) and y*F + a from the parabolic series of
-   ! F, reverted to second order: X = d/T1 - T2*d**2/T1**3, d = t - T0.
-   pure subroutine near_parabola_x(y0,a,b,t,tp,xx,rc)
-      real(dp),intent(in)::y0,a,b,t,tp
-      real(dp),intent(out)::xx,rc       ! X, and the relative size of its second-order term
-      real(dp)::q0,q1,q2,g0,g1,g2,p0,p1,p2,t1,t2,d
-      g0=pser2(np_ser);g1=pser2(np_ser-1);g2=pser2(np_ser-2)
-      q0=sqrt(y0);q1=b/(4*q0);q2=(-b/24-q1*q1)/(2*q0)
-      p0=y0*g0+a;p1=y0*g1+b/2*g0;p2=y0*g2+b/2*g1-b/24*g0
-      t1=q0*p1+q1*p0;t2=q0*p2+q1*p1+q2*p0
-      d=t-tp
-      rc=t2*d/(t1*t1)
-      xx=d/t1*(1-rc)
-   end subroutine
-
-   ! Multi-revolution table starter (tau, semiperimeter sl, t, m, branch br):
-   ! stat=5 infeasible; stat=1 v is the branch root within 2.1% of its bound
-   ! (HarmRat table, tools/gen_rectangle_tables.py); stat=2 near the fold, vs = v* for
-   ! mrev_fold; stat=0 outside the tables.
-   pure subroutine mrev_table(tau,sl,t,m,br,v,kx,vs,stat)
-      real(dp),intent(in)::tau,sl,t
-      integer,intent(in)::m,br
-      real(dp),intent(out)::v,vs
-      integer,intent(out)::stat,kx
-      real(dp),parameter::margin=1e-6_dp
-      real(dp)::u,wt(4),wc(4),ws(4),wm(4),mu,cm,r,sig,dpl
-      integer::i,ic,j,k,km(4),nk,ia,jb,kk,h
-      stat=0;v=0;vs=0;kx=1
-      if(.not.(abs(tau)<=tab_tmax))return
-      mu=1._dp/m;nk=0
-      do k=1,mr_nm
-         if(mr_m(k)==m)then
-            nk=1;km(1)=k;wm(1)=1
-         endif
-      enddo
-      if(nk==0)then
-         kk=mr_nm-1
-         do k=1,mr_nm-1
-            if(mu>=mr_mu(k+1))then
-               kk=k;exit
-            endif
-         enddo
-         kk=min(max(kk-1,1),mr_nm-3);nk=4
-         do ia=1,4
-            km(ia)=kk+ia-1;wm(ia)=1
-            do jb=1,4
-               if(jb/=ia)wm(ia)=wm(ia)*(mu-mr_mu(kk+jb-1))/(mr_mu(kk+ia-1)-mr_mu(kk+jb-1))
-            enddo
-         enddo
-      endif
-      u=(tau+tab_tmax)*((mr_nc-1)/(2*tab_tmax))
-      ic=min(max(int(u)-1,0),mr_nc-4);call lagrange4(u-ic,wc)
-      cm=0
-      do k=1,nk
-         cm=cm+wm(k)*(wc(1)*mr_c(ic+1,km(k))+wc(2)*mr_c(ic+2,km(k))+wc(3)*mr_c(ic+3,km(k))+wc(4)*mr_c(ic+4,km(k)))
-         vs=vs+wm(k)*(wc(1)*mr_s(ic+1,km(k))+wc(2)*mr_s(ic+2,km(k))+wc(3)*mr_s(ic+3,km(k))+wc(4)*mr_s(ic+4,km(k)))
-      enddo
-      r=cm*sqrt(sl)*rcbrt(m/t,.true.)         ! (t_min/t)**(1/3)
-      if(r>1+margin)then
-         stat=5;return
-      endif
-      stat=2
-      if(r>=1-margin)return
-      sig=sqrt(1-r)
-      if(sig<1e-2_dp)return
-      stat=0;h=merge(2,1,br>0)
-      u=(sign(1-sqrt(1-abs(tau)),tau)/mr_z1+1)*((mr_nt-1)/2._dp)   ! grid uniform in sign(tau)*(1-sqrt(1-|tau|))
-      i=min(max(int(u)-1,0),mr_nt-4);call lagrange4(u-i,wt)
-      u=sqrt(sig)*(mr_ns-1)                            ! grid uniform in sqrt|sigma|
-      j=min(max(int(u)-1,0),mr_ns-4);call lagrange4(u-j,ws)
-      do k=1,nk
-         do jb=1,4
-            v=v+wm(k)*ws(jb)*(wt(1)*mr_q(i+1,j+jb,h,km(k))+wt(2)*mr_q(i+2,j+jb,h,km(k)) &
-               +wt(3)*mr_q(i+3,j+jb,h,km(k))+wt(4)*mr_q(i+4,j+jb,h,km(k)))
-         enddo
-      enddo
-      ! The table holds the pole distance over the harmonic anchor
-      ! d_ref = r/(1+sig)*span/(1-sig+sig**2*beta), span = |P-v*|,
-      ! beta = span*c_m*(1+tau**2)/(2*C_PI*(1+br*tau)**2): no cancellation, and
-      ! full precision as t -> infinity. The root comes back in v (kx=1), or in
-      ! pi-v near pi (kx=2).
-      u=merge(pi-vs,vs,br>0)
-      dpl=r/(1+sig)*u/(1-sig+sig*sig*(u*cm*(1+tau*tau)/(2*mr_cpi*(1+br*tau)**2)))*v
-      kx=1
-      if(br<0)then
-         v=dpl
-      elseif(dpl<.25_dp*pi)then
-         v=dpl;kx=2
-      else
-         v=pi-dpl
-      endif
-      if(v>0.and.dpl>0.and.dpl<merge(pi-vs,vs,br>0).and.vs>0.and.vs<pi)stat=1
-   end subroutine
-
-   ! Hyperbolic F(w) = (sinh(w)*cosh(w)-w)/(sqrt2*sinh(w)**3) and dF/dw from
-   ! sinh(w) and cosh(w); the parabolic series below w = 0.3, where the closed
-   ! form cancels.
-   pure subroutine fhyp_d(w,sh,ch,f,f1)
-      real(dp),intent(in)::w,sh,ch
-      real(dp),intent(out)::f,f1
-      real(dp)::xx
-      integer::j
-      if(w<xser)then
-         xx=-w*w;f=pser2(1);f1=0
-         do j=2,np_ser
-            f1=f1*xx+f;f=f*xx+pser2(j)
-         enddo
-         f1=-2*w*f1
-      else
-         f=(sh*ch-w)*rsqrt2/sh**3;f1=(sqrt2-3*ch*f)/sh
-      endif
-   end subroutine
-
-   ! Lagrange f,g velocities from the exact inputs: v1 = (r2-r1 + (y/|r1|)r1)/g,
-   ! v2 = (r2-r1 - (y/|r2|)r2)/g, g = A*sqrt(y), A**2 = |r1||r2| + r1.r2
-   ! (plain double: as accurate as double-double against references).
-   pure subroutine fg_velocities(r1,r2,yn,scale,d,v1,v2)
-      real(dp),intent(in)::r1(3),r2(3),yn,scale
-      integer,intent(in)::d
-      real(dp),intent(out)::v1(3),v2(3)
-      real(dp)::y,n1,n2,ig,f1,f2,s
-      integer::k
-      y=yn*scale
-      n1=sqrt(dot_product(r1,r1));n2=sqrt(dot_product(r2,r2))
-      ig=1/(d*sqrt(n1*n2+dot_product(r1,r2))*sqrt(y))
-      f1=y/n1;f2=y/n2
-      do k=1,3
-         s=r2(k)-r1(k)
-         v1(k)=(s+f1*r1(k))*ig;v2(k)=(s-f2*r2(k))*ig
-      enddo
-   end subroutine
 
    ! Cubic Lagrange weights on the nodes 0,1,2,3 at p.
    pure subroutine lagrange4(p,w)

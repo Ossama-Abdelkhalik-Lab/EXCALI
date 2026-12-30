@@ -17,10 +17,10 @@
 !    root, where f is infinite.
 ! 5. Velocities, each component in its form without cancellation.
 ! st: 0 solved; 5 clearly below the minimum time (s4 < s4_none, NaN velocities);
-! -9 left to rectangle_block (k < st_qk0**2 on the high side, near the fold
+! -9 left to excali_one (k < st_qk0**2 on the high side, near the fold
 ! sigma < st_qs0**2 or just below it, collinear, extreme units, invalid
-! input, or a root farther than max_offset from the centre, which is 0.41 of
-! the rectangle's half-width, so an accepted root always lies inside it).
+! input, or a root farther than max_offset from the centre, about the
+! rectangle's half-width).
 !
 ! Vectorizing under trapping math: a merge selects only stored values, so
 ! candidates are computed in one loop and selected in the next; or a test is

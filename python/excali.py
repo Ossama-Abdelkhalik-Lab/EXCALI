@@ -19,7 +19,7 @@ import sys
 
 import numpy as np
 
-STATUS = {0: "solved", 1: "coalesced roots at minimum time", 2: "solved, low confidence",
+STATUS = {0: "solved", 1: "coalesced roots at minimum time",
           5: "time below multi-revolution minimum", -1: "invalid input",
           -2: "degenerate geometry or missing antipodal plane", -3: "nonunique collinear geometry",
           -4: "numerical failure"}
@@ -106,7 +106,7 @@ def _wrap(i):
 
 def solve(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, plane_normal=None):
     """One transfer. Returns (v1, v2, status); velocities are NaN unless
-    status is 0, 1 or 2."""
+    status is 0 or 1."""
     if _lib is None:
         load()
     # A float64 (3,) array, the usual input, is read here; the rest, and the
