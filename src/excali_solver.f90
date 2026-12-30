@@ -79,6 +79,9 @@ module excali_solver
    ! this is infeasible (status 5): t is 0.003% or more below the table's t_min,
    ! whose own error is at most 2.5e-6 in s4 (7.5e-6 in time).
    real(dp),parameter :: s4_none=-1e-5_dp
+   ! 2**52 and its bit pattern: 2**52+i holds an integer 0 <= i < 2**52 in its low bits.
+   real(dp),parameter :: two52=4503599627370496._dp
+   integer(int64),parameter :: bits52=4841369599423283200_int64
    ! Transfer frame normalized by the larger radius (see geometry).
    type :: frame
       real(dp) :: scale,rn1,rn2,e1(3),e2(3),t1v(3),t2v(3),cs,ss,s1,s2,p,q,a,b,y0,yend,ypi,t

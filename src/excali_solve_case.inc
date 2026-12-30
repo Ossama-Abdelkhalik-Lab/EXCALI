@@ -92,7 +92,7 @@ else
  w=sqrt(sqrt(k2))-st_qk0
  if(nr==0)then
   ! High side: x = pi-v by a table.
-  h=merge(1,2,b>0);rb=cbrt_start(th/t);z=rb*((st_nhigh-1)/st_ex);w=w*((st_nhigh-1)/(1-st_qk0))
+  h=merge(1,2,b>0);rb=cbrt_one(th/t);z=rb*((st_nhigh-1)/st_ex);w=w*((st_nhigh-1)/(1-st_qk0))
   k=min(max(int(w)-1,0),st_nhigh-4);j=min(max(int(z)-1,0),st_nhigh-4)
   call cubic_weights(real(w-k,real32),wk);call cubic_weights(real(z-j,real32),wt)
   do ii=1,4
@@ -103,7 +103,7 @@ else
  else
   ! Multiple revolutions: t_min and v* from st_min, then the pole distance.
   if(abs(br)/=1)return
-  mu=1._dp/nr;p=nr/t;r=cbrt_start(p);z=r*r*r;r=r*(z+2*p)/(2*z+p);m1=real(mu,real32)
+  mu=1._dp/nr;p=nr/t;r=cbrt_one(p);z=r*r*r;r=r*(z+2*p)/(2*z+p);m1=real(mu,real32)
   w=w/(1-st_qk0);z=w*(st_nmin-1);k=min(max(int(z)-1,0),st_nmin-4);call cubic_weights(real(z-k,real32),wk);h=merge(1,2,b>0)
   do ii=1,4
    r4(ii)=st_min(k+ii,1,1,h)+m1*(st_min(k+ii,2,1,h)+m1*(st_min(k+ii,3,1,h)+m1*(st_min(k+ii,4,1,h)+m1*st_min(k+ii,5,1,h))))
@@ -137,7 +137,7 @@ else
    mc=nr*pi;span=vs;pole=1
   endif
   q=br*b;y0=merge(2-k2,k2,q>0)
-  x=((wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4)))*r*span/((1+sig)*(1-sig+sig*sig*span*cm/(2*cpi*cbrt_start(pole)*sqrt(y0))))
+  x=((wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4)))*r*span/((1+sig)*(1-sig+sig*sig*span*cm/(2*cpi*cbrt_one(pole)*sqrt(y0))))
   rb=min(x,span-x);sgn=-br;b=-q
   if(x>pi/2)then                                            ! measure from the other pole
    x=pi-x;rb=min(rb,x);mc=mc-br*pi;y0=2-y0;sgn=br;b=q
