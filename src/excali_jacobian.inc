@@ -40,8 +40,8 @@ if(opposite)then
 else
  call jacobian(a1,a2,t,dir,m,root,w1,w2,jac)
 endif
-if(k/=0)then
- jac(:,1:6)=scale(jac(:,1:6),-3*k);jac(:,7)=scale(jac(:,7),-4*k)
+if(k/=0)then                                                ! by factors: scale is a library call an entry
+ u=pow2m(k);jac(:,1:6)=((jac(:,1:6)*u)*u)*u;jac(:,7)=(((jac(:,7)*u)*u)*u)*u
 endif
 end subroutine
 
