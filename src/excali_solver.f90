@@ -7,7 +7,8 @@
 !   excali_solve_case.inc      the same for one case, and every case near a
 !                              minimum time, where a first rectangle finds it;
 !   excali_nearly_closed.inc   closed-form starters for transfers that end almost
-!                              where they started, where a wider rectangle goes first.
+!                              where they started, where a wider rectangle goes first;
+!   excali_jacobian.inc        derivatives of the velocities, from the root.
 module excali_solver
    use iso_fortran_env, only: real32, real64, int64
    use ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
@@ -15,7 +16,7 @@ module excali_solver
    !$ use omp_lib
    implicit none
    private
-   public :: excali_one, excali_solve, excali_batch
+   public :: excali_one, excali_solve, excali_batch, excali_solve_jacobian, excali_batch_jacobian
    integer,parameter :: dp=real64
    real(dp),parameter :: pi=acos(-1.0_dp),sqrt2=sqrt(2.0_dp),rsqrt2=1/sqrt2
    ! The bit-pattern helpers assume IEEE-754 binary64; on any other real
@@ -60,11 +61,56 @@ contains
       real(dp),intent(out)::v1(3),v2(3)
       integer,intent(out)::status
       real(dp),optional,intent(in)::plane_normal(3)
+      real(dp)::a1(3),a2(3),tt,vscale,u
+      integer::half
+      call normalize(r1,r2,tof,mu,a1,a2,tt,vscale,u)
+      if(.not.vscale>0)then
+         v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
+         return
+      endif
+      call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
+      if(status==0.or.status==1)then
+         v1=v1*vscale;v2=v2*vscale
+      endif
+   end subroutine
+
+   ! excali_solve with jac(6,7), the derivatives of (v1, v2) with respect to (r1, r2, tof) in
+   ! the caller's units, mu held fixed; v1, v2 and status are excali_solve's bit for bit.
+   ! NaN unless status is 0: at status 1 (a minimum time) the derivatives are infinite. At
+   ! exactly 180 degrees they are those with the plane normal held fixed.
+   subroutine excali_solve_jacobian(r1,r2,tof,mu,direction,nrev,branch,v1,v2,jac,status,plane_normal)
+      real(dp),intent(in)::r1(3),r2(3),tof,mu
+      integer,intent(in)::direction,nrev,branch
+      real(dp),intent(out)::v1(3),v2(3),jac(6,7)
+      integer,intent(out)::status
+      real(dp),optional,intent(in)::plane_normal(3)
+      real(dp)::a1(3),a2(3),tt,vscale,u,root(3)
+      integer::half
+      jac=ieee_value(0._dp,ieee_quiet_nan)
+      call normalize(r1,r2,tof,mu,a1,a2,tt,vscale,u)
+      if(.not.vscale>0)then
+         v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
+         return
+      endif
+      call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal,root)
+      if(status==0)then
+         call case_jacobian(a1,a2,tt,direction,nrev,root,v1,v2,status,jac,plane_normal)
+         jac(:,1:6)=jac(:,1:6)*(vscale*u);jac(:,7)=jac(:,7)*((vscale*u)*vscale)
+      endif
+      if(status==0.or.status==1)then
+         v1=v1*vscale;v2=v2*vscale
+      endif
+   end subroutine
+
+   ! The normalized problem: positions a = r*u, time tt, velocities times vscale afterwards.
+   ! vscale = 0: invalid input.
+   pure subroutine normalize(r1,r2,tof,mu,a1,a2,tt,vscale,u)
+      real(dp),intent(in)::r1(3),r2(3),tof,mu
+      real(dp),intent(out)::a1(3),a2(3),tt,vscale,u
       ! Squared radii, mu and tof inside these bounds cannot overflow or
       ! underflow below; NaN and infinities fail the tests.
       real(dp),parameter::big=1e100_dp,small=1e-100_dp
-      real(dp)::a1(3),a2(3),q1,q2,u,sc,tt,vscale
-      integer::half
+      real(dp)::q1,q2,sc
       q1=r1(1)*r1(1)+r1(2)*r1(2)+r1(3)*r1(3);q2=r2(1)*r2(1)+r2(2)*r2(2)+r2(3)*r2(3)
       if(q1<big**2.and.q2<big**2.and.max(q1,q2)>small**2.and.mu>small.and.mu<big.and.tof>small.and.tof<big)then
          ! Usual magnitudes: the length unit is the power of two at or below
@@ -73,7 +119,7 @@ contains
          vscale=sqrt(mu*u);tt=tof*vscale*u
          a1=r1*u;a2=r2*u
       else
-         v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;status=-1
+         a1=0;a2=0;tt=0;u=0;vscale=0
          if(.not.all(ieee_is_finite(r1)).or..not.all(ieee_is_finite(r2)))return
          if(.not.ieee_is_finite(mu).or..not.ieee_is_finite(tof).or.mu<=0.or.tof<=0)return
          sc=max(norm2(r1),norm2(r2));if(sc<=0.or..not.ieee_is_finite(sc))return
@@ -83,44 +129,44 @@ contains
             tt=exp(log(tof)+.5_dp*log(mu)-1.5_dp*log(sc))
             vscale=exp(.5_dp*(log(mu)-log(sc)))
          endif
-         if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)return
-         a1=r1/sc;a2=r2/sc
-      endif
-      call excali_one(a1,a2,tt,direction,v1,v2,status,half,nrev,branch,plane_normal)
-      if(status==0.or.status==1)then
-         v1=v1*vscale;v2=v2*vscale
+         if(.not.ieee_is_finite(tt).or..not.ieee_is_finite(vscale).or.tt<=0.or.vscale<=0)then
+            vscale=0;return
+         endif
+         a1=r1/sc;a2=r2/sc;u=1/sc
       endif
    end subroutine
 
    ! One case. Agrees with excali_batch to rounding, statuses and half flags included.
-   subroutine excali_one(r1,r2,tof,direction,v1,v2,status,half,nrev,branch,plane_normal)
+   subroutine excali_one(r1,r2,tof,direction,v1,v2,status,half,nrev,branch,plane_normal,root)
    real(dp),intent(in)          :: r1(3),r2(3),tof
    integer,intent(in)           :: direction
    real(dp),intent(out)         :: v1(3),v2(3)
    integer,intent(out)          :: status,half
    integer,optional,intent(in)  :: nrev,branch
    real(dp),optional,intent(in) :: plane_normal(3)
+   real(dp),optional,intent(out) :: root(3)      ! for case_jacobian, where status is 0
    integer :: m,br
    m=0;br=-1
    if(present(nrev))m=nrev
    if(present(branch))br=branch
    if(abs(br)==1)then
-      call solve_case(r1,r2,tof,direction,v1,v2,status,half,m,br)
+      call solve_case(r1,r2,tof,direction,v1,v2,status,half,m,br,root=root)
       if(status>=0)return
    endif
-   call special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
+   call special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal,root)
    end subroutine excali_one
 
    ! What solve_case leaves: invalid input, lengths far from 1, and endpoints on one line
    ! with the focus. Lengths are scaled by a power of four, so positions and velocities scale
    ! exactly. At 180 degrees A = b = 0 and the plane comes from plane_normal: as r1 x r2 it
    ! gets 1e-17 of its scale, which changes no digit of b and cancels in the velocities.
-   subroutine special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
+   subroutine special_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal,root)
    real(dp),intent(in)          :: r1(3),r2(3),tof
    integer,intent(in)           :: direction,m,br
    real(dp),intent(out)         :: v1(3),v2(3)
    integer,intent(out)          :: status,half
    real(dp),optional,intent(in) :: plane_normal(3)
+   real(dp),optional,intent(out) :: root(3)
    real(dp) :: a1(3),a2(3),e1(3),e2(3),c(3),t,cn
    integer :: k
    v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1;half=0;status=-1
@@ -143,7 +189,7 @@ contains
       if(max(abs(dot_product(c,e1)),abs(dot_product(c,e2)))>64*epsilon(t))return
       c=1e-17_dp*c
    endif
-   call solve_case(a1,a2,t,direction,v1,v2,status,half,m,br,norm2(a1)*norm2(a2)*c)
+   call solve_case(a1,a2,t,direction,v1,v2,status,half,m,br,norm2(a1)*norm2(a2)*c,root)
    if(status>=0)then
       v1=scale(v1,-k);v2=scale(v2,-k)
    else
@@ -247,15 +293,39 @@ contains
    integer,intent(in)   :: direction(n),nrev(n),branch(n)
    real(dp),intent(out) :: v1(3,n),v2(3,n)
    integer,intent(out)  :: status(n),half(n)
+   real(dp),intent(in),optional :: rtmu
+   call run_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu)
+   end subroutine excali_batch
+
+   ! excali_batch with jac(6,7,n) as excali_solve_jacobian's: derivatives with respect to
+   ! (r1, r2, tof), mu held fixed, NaN unless status is 0. v1, v2, status and half are
+   ! excali_batch's bit for bit.
+   subroutine excali_batch_jacobian(n,r1,r2,tof,direction,v1,v2,jac,status,half,nrev,branch,rtmu)
+   integer,intent(in)   :: n
+   real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
+   integer,intent(in)   :: direction(n),nrev(n),branch(n)
+   real(dp),intent(out) :: v1(3,n),v2(3,n),jac(6,7,n)
+   integer,intent(out)  :: status(n),half(n)
+   real(dp),intent(in),optional :: rtmu
+   call run_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu,jac)
+   end subroutine excali_batch_jacobian
+
+   subroutine run_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu,jac)
+   integer,intent(in)   :: n
+   real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
+   integer,intent(in)   :: direction(n),nrev(n),branch(n)
+   real(dp),intent(out) :: v1(3,n),v2(3,n)
+   integer,intent(out)  :: status(n),half(n)
    ! sqrt(mu) (excali_batch_mu in excali_c.f90): each block multiplies its times
    ! by it, and its solved velocities afterwards, inside the threaded loop.
    real(dp),intent(in),optional :: rtmu
+   real(dp),intent(out),optional :: jac(6,7,n)
    real(dp) :: s
    integer :: i0
    logical :: team
    !$ integer :: p,chunk
    !$ real(dp) :: gain
-   if(n==1.and..not.present(rtmu))then
+   if(n==1.and..not.present(rtmu).and..not.present(jac))then
       ! One case: the straight-line path (no block arrays), about 20% faster.
       call excali_one(r1(:,1),r2(:,1),tof(1),direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
       return
@@ -270,7 +340,15 @@ contains
    ! empty regions costing about half a real one (docs/VALIDATION.md). A saving
    ! above 25 us always takes the team: some systems measure far too high a cost.
    if(n==1)then
-      call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      if(present(jac))then
+         block
+            real(dp)::root(3,1)
+            call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1),root=root(:,1))
+            call block_jacobian(1,1,[tof(1)*s],root)
+         end block
+      else
+         call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      endif
       call scale_back(1,1)
       return
    endif
@@ -305,12 +383,37 @@ contains
       real(dp)::tb(nb)
       nc=min(nb,n-i0+1)
       tb(1:nc)=tof(i0:i0+nc-1)*s
-      call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
-      do j=i0,i0+nc-1
-         if(status(j)/=0.and.status(j)/=5) &
-            call excali_one(r1(:,j),r2(:,j),tb(j-i0+1),direction(j),v1(:,j),v2(:,j),status(j),half(j),nrev(j),branch(j))
-      enddo
+      if(present(jac))then
+         block
+            real(dp)::root(3,nb)
+            call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0),root)
+            do j=i0,i0+nc-1
+               if(status(j)/=0.and.status(j)/=5) call excali_one(r1(:,j),r2(:,j),tb(j-i0+1),direction(j),v1(:,j),v2(:,j), &
+                  status(j),half(j),nrev(j),branch(j),root=root(:,j-i0+1))
+            enddo
+            call block_jacobian(i0,nc,tb,root)
+         end block
+      else
+         call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
+         do j=i0,i0+nc-1
+            if(status(j)/=0.and.status(j)/=5) &
+               call excali_one(r1(:,j),r2(:,j),tb(j-i0+1),direction(j),v1(:,j),v2(:,j),status(j),half(j),nrev(j),branch(j))
+         enddo
+      endif
       call scale_back(i0,i0+nc-1)
+   end subroutine
+   ! Derivatives of a solved block, before its velocities are rescaled: in the caller's
+   ! units d/dr carries sqrt(mu) and d/dtof carries mu.
+   subroutine block_jacobian(i0,nc,tb,root)
+      integer,intent(in)::i0,nc
+      real(dp),intent(in)::tb(nc),root(3,nc)
+      integer::j,k
+      do k=1,nc
+         j=i0+k-1
+         call case_jacobian(r1(:,j),r2(:,j),tb(k),direction(j),nrev(j),root(:,k),v1(:,j),v2(:,j),status(j),jac(:,:,j))
+         if(s==1)cycle
+         jac(:,1:6,j)=jac(:,1:6,j)*s;jac(:,7,j)=jac(:,7,j)*(s*s)
+      enddo
    end subroutine
    subroutine scale_back(i0,i1)
       integer,intent(in)::i0,i1
@@ -322,7 +425,7 @@ contains
          endif
       enddo
    end subroutine
-   end subroutine excali_batch
+   end subroutine run_batch
 
    ! Seconds to enter and leave a parallel region of the full team of p
    ! threads, measured once per team size: the second smallest of 19 regions,
@@ -356,6 +459,7 @@ contains
    include 'excali_solve_block.inc'
    include 'excali_solve_case.inc'
    include 'excali_nearly_closed.inc'
+   include 'excali_jacobian.inc'
 
    ! 2**(-k) (|k|<1000) and 1-exponent(x) (x>0) from the bit pattern;
    ! gfortran implements the scale/exponent intrinsics as library calls.

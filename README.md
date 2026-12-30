@@ -47,6 +47,22 @@ call excali_solve(r1, r2, tof, mu, direction, revolutions, branch, v1, v2, statu
 
 `half=-1/0/1` denotes degenerate/ordinary/near-collinear geometry. The dimensional API can solve exactly antipodal cases with a supplied plane; the comparison's C/MEX interface has no plane argument and reports those cases as unsupported.
 
+### Derivatives
+
+```fortran
+use excali_solver, only: excali_solve_jacobian, excali_batch_jacobian
+call excali_solve_jacobian(r1, r2, tof, mu, direction, revolutions, branch, v1, v2, jac, status)   ! jac(6,7); plane_normal optional
+call excali_batch_jacobian(n, r1, r2, tof, direction, v1, v2, jac, status, half, nrev, branch)     ! jac(6,7,n); rtmu=sqrt(mu) optional
+```
+
+`jac` holds the first derivatives of `(v1, v2)` (rows) with respect to `(r1, r2, tof)` (columns), in the caller's units, with `mu` held fixed. `v1`, `v2`, `status` and `half` are those of `excali_solve` and `excali_batch`, bit for bit.
+
+- `jac` is NaN unless `status` is 0. At status 1 (exactly a minimum time) the derivatives are infinite; near a minimum time they are large and ill-conditioned.
+- At exactly 180 degrees with a `plane_normal` they are the derivatives with the plane normal held fixed: `v_i = vr_i*e_i + vt_i*(h x e_i)`, so an input moved out of the plane turns only `e_i`. Without a fixed plane the velocities jump there.
+- In C, `excali_solve_jacobian` (`plane_normal` may be `NULL`) and `excali_batch_jacobian` (with `mu`) take `double jac[7][6]` per case, `jac[j][i] = d(out i)/d(in j)`: the same bytes as Fortran's `(6,7)`. In Python, `excali.solve_jacobian` and `excali.batch_jacobian` return `(6, 7)` and `(n, 6, 7)` views of those arrays.
+
+The formulas are in `src/excali_jacobian.inc` (implicit differentiation at the root); accuracy and times are in [validation](docs/VALIDATION.md).
+
 ## C and Python interfaces
 
 The build also produces a shared library, `libexcali_c` (the solver plus `src/excali_c.f90`), declared in [`include/excali.h`](include/excali.h):

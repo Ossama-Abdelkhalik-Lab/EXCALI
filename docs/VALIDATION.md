@@ -1640,3 +1640,45 @@ Nearly closed transfers take 337 ns instead of 1,043.
 Batches of 10 multi-revolution cases are 1 to 4% slower on the EPYC 9V45. With this library's own flags (`-fno-trapping-math -finline-limit=2000`) `excali_one` is 1.09 to 0.94 times as fast as before, slowest for multiple revolutions, and `excali_solve` 1.01 to 1.26 times.
 
 **Tests.** CTest 4/4 with and without OpenMP, the C interface on Linux x86-64 (serial, OpenMP, AVX2) and pytest 10/10 pass.
+
+## Velocity derivatives (2026-12-29)
+
+`excali_solve_jacobian` and `excali_batch_jacobian` return the 6x7 matrix of `(v1, v2)` with respect to `(r1, r2, tof)`, by implicit differentiation at the root of the solve (`src/excali_jacobian.inc`). `solve_case` and `solve_block` hand out `cos v` (`cosh w`), `y` and `sin^2 v`; the solve formulas are unchanged. On 2,888,182 results (20 sets, batch and single) `v1`, `v2`, statuses and half flags of the plain routines are bit-identical to the parent commit, and plain times are within 1.5% of it (`t_low`, `t_high`, `t_multi`, 5 interleaved rounds).
+
+**Against 100-digit references** (`tests/test_excali_jacobian.f90`, 16 cases, one gate each): all pass, single and batch. The largest errors are 2.3e-10 next to the fold (allowed 1.1e-9), 7.6e-11 at 179.9999 degrees (5.5e-10) and at most 2.5e-15 on the other cases, the 180-degree case with a plane normal among them.
+
+**Random cases**, rotated in 3-D, 30 per kind, against central differences of a solution at 90 digits (mpmath). Errors are `|J - J_ref| / |J_ref|` (Frobenius). "1 ulp" is the change of the exact matrix when every input moves by one unit in the last place, for the case with the largest error.
+
+| Kind | single max | single median | batch max | 1 ulp at the single max |
+|---|---:|---:|---:|---:|
+| ellipse, short way | 6.3e-16 | 3.1e-16 | 6.1e-16 | 1.9e-16 |
+| long way | 9.6e-15 | 5.1e-16 | 1.1e-14 | 3.6e-16 |
+| hyperbola | 2.7e-14 | 4.2e-16 | 5.1e-15 | 3.7e-16 |
+| near the parabola | 2.0e-15 | 3.6e-16 | 3.2e-15 | 2.0e-16 |
+| multiple revolutions, branch -1 | 4.4e-15 | 4.4e-16 | 1.8e-15 | 1.5e-15 |
+| multiple revolutions, branch +1 | 6.5e-15 | 4.5e-16 | 2.8e-15 | 4.9e-16 |
+| 10 to 300 revolutions | 1.4e-14 | 5.0e-16 | 6.1e-15 | 1.8e-15 |
+| 1e-9 to 1e-2 above the minimum time | 2.0e-7 | 2.7e-12 | 2.4e-7 | 9.4e-8 |
+| nearly closed | 5.2e-15 | 5.4e-16 | 5.2e-15 | 5.3e-10 |
+| nearly coincident, short way | 4.4e-16 | 2.0e-16 | 3.7e-16 | 1.7e-14 |
+| within 0.1 rad of 180 degrees | 1.8e-9 | 1.4e-12 | 1.8e-9 | 1.3e-9 |
+| 180 degrees, plane normal | 1.3e-15 | 6.5e-16 | 1.3e-15 | 2.3e-16 |
+| fast, short way | 6.2e-16 | 2.0e-16 | 5.8e-16 | 1.7e-16 |
+| long times | 9.6e-16 | 3.8e-16 | 1.1e-15 | 3.1e-16 |
+| long way, 1e-6 to 0.1 of the parabolic time | 1.9e-6 | 4.7e-16 | 3.3e-6 | 2.5e-16 |
+
+The last row is the one failure to reach the rounding level. On the fastest long-way hyperbolas (`cosh w` near 1e12) the velocities themselves are only good to about 1e-6 (1.1e-6 on the worst case above), and the derivatives follow them (1.9e-6). This is the plain solve, unchanged here.
+
+**Cancellation.** Differentiating the time equation as written loses figures in proportion to `cosh w` on long-way hyperbolas and about six on nearly closed transfers: these kinds had errors of 6e-4 and 2e-9 before the forms below. `G = y*F + b/sqrt2` is therefore taken as `t/sqrt(y)`, fast hyperbolas have forms of their own for `F_C` and `b*(1/sqrt2-C*F)-C*G_C`, and below 90 degrees the gradient of `y` is split so that `e_i - R*grad ln A` is formed directly.
+
+**Times**, Apple M1 Pro, GNU Fortran, `-O3 -fno-fast-math` for both solvers, ns per case on one thread, shuffled cases that both solve, best of 9 interleaved rounds. ivLam is `ivLam_NtildeWithDerivs` without second derivatives.
+
+| Set | `excali_one` | `excali_solve_jacobian` | `excali_batch`, 1000 | `excali_batch_jacobian`, 1000 | ivLam | ivLam with derivatives |
+|---|---:|---:|---:|---:|---:|---:|
+| `t_low` | 87 | 198 | 41 | 125 | 183 | 293 |
+| `t_high` | 95 | 200 | 38 | 126 | 190 | 309 |
+| `t_multi` | 139 | 244 | 64 | 152 | 262 | 379 |
+
+The derivatives are one scalar loop over each block and do not vectorize: they add 84 to 88 ns a case in a batch of 1,000. A single `excali_solve_jacobian` takes 105 to 111 ns more than `excali_one`. The dimensional plain solve, `excali_solve`, is not in the table because this program's figure for it varied between runs (101 to 175 ns; 101 to 154 in the comparison with the parent).
+
+**Agreement with ivLam** on the same cases: median 1e-15, 99th percentile 4e-12 to 3e-11; 2 to 25 cases of 30,000 per set differ by more than 1e-8. On the worst of each set, checked at 90 digits, the error is ivLam's (up to 5.8e-3 at 180.000006 degrees, where EXCALI's is 7e-10).
