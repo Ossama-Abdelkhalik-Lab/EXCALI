@@ -10,6 +10,7 @@ module excali_solver
    use iso_fortran_env, only: real32, real64, int64
    use ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
    use iso_c_binding, only: c_double
+   !$ use omp_lib
    implicit none
    private
    public :: excali_one, excali_solve, excali_batch
@@ -560,25 +561,40 @@ contains
    real(dp),intent(in),optional :: rtmu
    real(dp) :: s
    integer :: i0
+   logical :: team
+   !$ integer :: p
    s=1
    if(present(rtmu))s=rtmu
    ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
-   ! differ by 10x); up to 2 blocks stay serial, the cutoff with the smallest
-   ! worst-case region overhead on Linux and macOS (docs/VALIDATION.md).
+   ! differ by 10x), where that pays: a region of the whole team costs 2 to
+   ! 80 us (system and thread count; region_cost measures it). p threads save
+   ! all but the busiest one's cases, max(n/p, nb) of them. 15 ns a case is a
+   ! low figure that matches the measured break-even sizes, region_cost's
+   ! empty regions costing about half a real one (docs/VALIDATION.md).
    if(n==1)then
       ! One case: the straight-line path (no block arrays), about 20% faster.
       call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
       call scale_back(1,1)
-   elseif(n<=2*nb)then
-      do i0=1,n,nb
-         call batch_block(i0)
-      enddo
-   else
+      return
+   endif
+   team=.false.
+   !$ if(n>2*nb)then
+   !$    if(omp_get_max_threads()>1.and..not.omp_in_parallel())then
+   !$       p=max(1,min(omp_get_max_threads(),omp_get_num_procs()))
+   !$       team=(n-max(n/p,nb))*15e-9_dp>region_cost(omp_get_max_threads())
+   !$    endif
+   !$ endif
+   if(team)then
       !$omp parallel do schedule(dynamic)
       do i0=1,n,nb
          call batch_block(i0)
       enddo
       !$omp end parallel do
+   else
+      ! Its own loop: a region held to one thread still costs 200-300 ns.
+      do i0=1,n,nb
+         call batch_block(i0)
+      enddo
    endif
 
    contains
@@ -615,6 +631,36 @@ contains
       enddo
    end subroutine
    end subroutine excali_batch
+
+   ! Seconds to enter and leave a parallel region of the full team of p
+   ! threads, measured once per team size: the second smallest of 19 regions,
+   ! after one that creates the threads. The first regions of new threads, and
+   ! those of a loaded moment, can take 100 times as long as later ones, and
+   ! the value is kept. Calls at once can only measure it twice.
+   !$ real(dp) function region_cost(p) result(cost)
+   !$    integer,intent(in)::p
+   !$    real(dp),save::saved(64)=-1
+   !$    real(dp)::t,t0,low
+   !$    integer::i,j,q,done(64)
+   !$    q=min(p,64)
+   !$omp atomic read
+   !$    cost=saved(q)
+   !$    if(cost>=0)return
+   !$    low=huge(low);cost=huge(cost)                    ! smallest, second
+   !$    do j=1,20
+   !$       t0=omp_get_wtime()
+   !$omp parallel do schedule(dynamic)
+   !$       do i=1,q
+   !$          done(i)=i
+   !$       enddo
+   !$omp end parallel do
+   !$       t=omp_get_wtime()-t0
+   !$       if(j==1)cycle
+   !$       cost=max(low,min(cost,t));low=min(low,t)
+   !$    enddo
+   !$omp atomic write
+   !$    saved(q)=cost
+   !$ end function
 
    ! nc <= nb cases (any kind; in the batch, those solve_block leaves) through
    ! excali_one's stages, one loop per stage so independent cases overlap.

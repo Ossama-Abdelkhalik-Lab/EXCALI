@@ -1542,3 +1542,13 @@ Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fort
 | `zero_rev` | 113 -> 100 | 163 -> 112 | 76 -> 68 | 59 -> 48 | 59 -> 50 |
 
 Accuracy against quad-precision solutions on 14 sets (633,000 cases) and statuses on 17 sets and 4.4 million random cases, batch and single: every status and half flag identical, medians within 1.5% and 99th percentiles within 5% on the sets of 2,000 cases or more. The largest `zero_rev` batch error went from 872 to 1325 units of 2^-52: the exact answer to that case moves by 3326 units when every input changes by one unit in the last place.
+
+## OpenMP team only where it pays (2026-12-29)
+
+`excali_batch` entered a region for every batch above 128 cases. On macOS a region of the whole team costs 22 to 76 us, so batches of 129 to about 1,500 cases ran slower than on one thread, up to 10 times at 129. A call now takes the whole team only if (n - max(n/p, 64)) x 15 ns exceeds the measured region cost, and otherwise runs a plain loop (also inside an outer parallel region). The team size is never changed. The cost is the second smallest of 19 empty regions, measured once per team size: the first regions of new threads can take 100 times as long as later ones.
+
+Apple M, 6P+2E, ns per case, 8 threads, t_high, back-to-back calls (before / now; one thread is 45): N = 129: 453 / 52; 300: 220 / 46; 1000: 76 / 44; 3000: 31 / 29; 100000: 8.8 / 8.1. Over t_high, t_low and t_multi at N = 129 to 100000 with 1 to 8 threads, the time is at most 1.31 times the better of one thread and the previous code, except three cells (1.54, 1.59 and 2.24, at N = 1500 and 3000) that stayed on one thread. Calls 2 ms apart: at most 1.57.
+
+Linux arm64 (Docker on the same machine): at 2 to 6 threads the time matches the previous code from 300 cases; at 129 to 200 cases it can stay on one thread where the team would be up to 2.2 times as fast. **Open:** with 8 threads on the 8 virtual CPUs the measured region cost was 130 to 220 us, so batches up to 10000 stayed on one thread where the previous code was up to 6 times as fast in back-to-back calls (calls 2 ms apart: the previous code was slower than one thread up to about 1000 cases). Not checked on native Linux or x86-64.
+
+The first call above 128 cases also pays the measurement: about 1.4 ms against 0.25 ms on macOS, 0.6 to 5 ms against 0.6 ms in the Linux container. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.

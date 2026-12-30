@@ -6,7 +6,7 @@ The extended solver is a **new implementation of EXCALI v1's thin-rectangle rati
 
 ## Build and test
 
-Requires CMake 3.20+ and GNU Fortran. OpenMP distributes the blocks of `excali_batch` (batches above 128 cases) and the original kernels' batch cases; use `-DEXCALI_OPENMP=OFF` for a serial build. The solver libraries (`excali`, `excali_c`) build with `-O3 -ffree-line-length-none -fno-fast-math -fno-trapping-math -finline-limit=2000`; the last two keep IEEE results and make single solves up to 5% and batches up to 7% faster (docs/VALIDATION.md, 2026-12-02). The preserved original kernels keep their own flags. Extra compiler flags go in `-DEXCALI_EXTRA_FLAGS="..."`, which is appended after the libraries' own. Flags in `CMAKE_Fortran_FLAGS` come before those, so `-fno-fast-math` silently resets any that fast-math controls (such as `-fno-trapping-math`).
+Requires CMake 3.20+ and GNU Fortran. OpenMP distributes the blocks of `excali_batch` (batches above 128 cases, where the estimated saving exceeds the measured cost of a parallel region) and the original kernels' batch cases; use `-DEXCALI_OPENMP=OFF` for a serial build. The solver libraries (`excali`, `excali_c`) build with `-O3 -ffree-line-length-none -fno-fast-math -fno-trapping-math -finline-limit=2000`; the last two keep IEEE results and make single solves up to 5% and batches up to 7% faster (docs/VALIDATION.md, 2026-12-02). The preserved original kernels keep their own flags. Extra compiler flags go in `-DEXCALI_EXTRA_FLAGS="..."`, which is appended after the libraries' own. Flags in `CMAKE_Fortran_FLAGS` come before those, so `-fno-fast-math` silently resets any that fast-math controls (such as `-fno-trapping-math`).
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -64,7 +64,7 @@ excali_batch_mu(n, R1, R2, TOF, 398600.4418, DIR, NREV, BR, V1, V2, STATUS, HALF
 - `excali_solve_record`: one case with its arguments and results in an `excali_record`, for callers whose argument passing is costly (the Python `solve`).
 - `excali_batch_mu`: `n` cases sharing one `mu`, rescaled block by block in the batch's threads. It matches per-case `excali_solve` to rounding, with identical statuses. Extreme units, where `tof*sqrt(mu)` overflows, return -1; use `excali_solve` there.
 
-Arrays of 3-vectors are `double[n][3]`, which have the same bytes as the Fortran `(3,n)` arrays, so nothing is copied. Integer arguments are C `int`. With `EXCALI_OPENMP=ON` the library links OpenMP and `excali_batch` runs its blocks in parallel above 128 cases.
+Arrays of 3-vectors are `double[n][3]`, which have the same bytes as the Fortran `(3,n)` arrays, so nothing is copied. Integer arguments are C `int`. With `EXCALI_OPENMP=ON` the library links OpenMP and `excali_batch` runs its blocks in parallel above 128 cases where that pays.
 
 Python, using ctypes and NumPy only (`python/excali.py`):
 
