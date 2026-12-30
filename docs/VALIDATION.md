@@ -1530,6 +1530,7 @@ Single solves:
 
 - `excali_solve` divided both positions by `norm2` of the larger one. Usual magnitudes (squared radius, `mu` and `tof` within 1e-100 to 1e100) are now scaled by a power of two, which is exact and needs no division; the rest keep the old path.
 - `solve_case` picks the velocity formula from the starter in place of the finished root (they differ by less than 0.0008 of the distance to the next singularity), so a wrongly predicted branch no longer waits for the root.
+- `excali_batch` with one case and no `mu` calls `excali_one` before anything else (1 to 6 ns less on native Linux).
 
 Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fortran 16.2, one thread; ns per case, before -> after:
 
@@ -1541,7 +1542,31 @@ Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fort
 | mixed (`user24`) | 117 -> 108 | 159 -> 124 | 89 -> 81 | 65 -> 55 | 64 -> 54 |
 | `zero_rev` | 113 -> 100 | 163 -> 112 | 76 -> 68 | 59 -> 48 | 59 -> 50 |
 
-**Open: Linux.** In a Linux arm64 container on the same Mac, batches on one thread are slower with this version, with GCC 14, 15 and 16 alike: 92-100 -> 107-112 ns (`t_high`), 101-111 -> 109-120 (`t_low`), 130-145 -> 166-168 (`t_multi`). Single solves are 0-10% faster for zero revolutions and `excali_solve` 13-33% faster, as on macOS. Both versions' batches take 2 to 3 times as long there as on macOS, and compiling without vector instructions makes them faster (81 against 116 ns). A few loops cause it (geometry, tests, table lookup, velocities); the same machine code runs at full speed on macOS, and in the container when it is called on its own. The cause is not known, and native Linux has not been measured.
+**Native Linux** (GitHub runners, one thread, `-O3 -fno-fast-math`, best of 5 to 7 interleaved rounds, 20,000 random cases of each kind rotated in 3-D, 1,000 cases per call; ns per case, previous version -> this one):
+
+| Processor | GCC | after 90 degrees | before 90, with hyperbolas | multiple revolutions |
+|---|---|---:|---:|---:|
+| AMD EPYC 7763 | 13.4 | 100 -> 82 | 115 -> 90 | 132 -> 121 |
+| AMD EPYC 7763 | 13.4, AVX2 | 70 -> 52 | 76 -> 55 | 91 -> 84 |
+| AMD EPYC 9V74 | 13.4 | 84 -> 69 | 99 -> 74 | 112 -> 103 |
+| AMD EPYC 9V74 | 13.4, AVX2 | 58 -> 43 | 64 -> 45 | 75 -> 68 |
+| AMD EPYC 9V74 | 14.3 (AVX2) | 59 -> 43 | 68 -> 44 | 84 -> 69 |
+| Intel Xeon 6975P-C | 13.4 | 69 -> 58 | 79 -> 62 | 92 -> 85 |
+| Intel Xeon 6975P-C | 13.4, AVX2 | 51 -> 42 | 55 -> 44 | 68 -> 67 |
+| Intel Xeon 6975P-C | 14.3 (AVX2) | 50 -> 42 | 55 -> 45 | 68 -> 68 |
+| Intel Xeon 8573C | 13.4 | 89 -> 73 | 101 -> 77 | 117 -> 108 |
+| Intel Xeon 8573C | 14.3 (AVX2) | 64 -> 55 | 71 -> 58 | 86 -> 88 |
+| Neoverse N2 | 13.3 | 114 -> 99 | 128 -> 108 | 152 -> 138 |
+| Neoverse N2 | 14.2 | 115 -> 103 | 130 -> 112 | 156 -> 147 |
+| Neoverse V3 | 13.3 | 78 -> 71 | 91 -> 76 | 103 -> 98 |
+| Neoverse V3 | 14.2 | 77 -> 72 | 90 -> 78 | 105 -> 102 |
+
+- AVX2 is `-march=x86-64-v3`. Ubuntu's GCC 14.3 targets it by default, GCC 13.4 plain x86-64. It makes this version's batches 1.3 to 1.7 times as fast; use `-DEXCALI_EXTRA_FLAGS=-march=x86-64-v3` where the compiler's default is lower.
+- `excali_solve` is 2 to 16% faster on these machines. `excali_one` ranges from 8% faster to 3% slower.
+- With the library's own flags (`-fno-trapping-math -finline-limit=2000`) `excali_solve` is 3 to 18% faster, and `excali_one` 9% faster to 6% slower. The slower ones are all on ARM: multiple revolutions (164 -> 174 on V3, 179 -> 188 on N2) and after 90 degrees on N2 (130 -> 137).
+- `solve_case` is kept out of `excali_one` (`noinline`): inlined, GCC 13 and 14 kept more of its values on the stack, and multi-revolution solves took 195 ns against 182 on N2.
+
+A Linux container on the Apple M1 Pro gives the opposite answer for batches (92-100 -> 107-112 ns after 90 degrees, 2 to 3 times the time on macOS). No native machine shows this and its cause is unknown, so batch timings from such a container should not be used.
 
 Accuracy against quad-precision solutions on 14 sets (633,000 cases) and statuses on 17 sets and 4.4 million random cases, batch and single: every status and half flag identical, medians within 1.5% and 99th percentiles within 5% on the sets of 2,000 cases or more. The largest `zero_rev` batch error went from 872 to 1325 units of 2^-52: the exact answer to that case moves by 3326 units when every input changes by one unit in the last place.
 
@@ -1564,7 +1589,7 @@ Apple M1 Pro (6P+2E), ns per case, 8 threads, back-to-back calls, best of severa
 
 Over `t_high` and `t_multi`, 129 to 100,000 cases and 2 to 8 threads, the time is at most 1.15 times the better of one thread and the previous version.
 
-Linux arm64 (Docker on the same Mac, GCC 16.2), previous version -> now, ns per case: 4 threads, 300 cases or more: within 9% on `t_high`, up to 20% slower on `t_multi`. At 129 to 200 cases the call can stay on one thread where the team would be up to 2.4 times as fast. With 8 threads on the 8 virtual CPUs the measured cost of a region varies, and some sizes up to 1,500 cases stay on one thread (up to 1.9 times slower). Not measured on native Linux.
+Native Linux (GitHub runners with 4 processors, GCC 14, Intel Xeon 8370C and Neoverse V3; 2 and 4 threads, 129 to 100,000 cases): from 200 cases up, the time is 0.81 to 1.01 times the better of one thread and the previous version. At 129 cases the call usually stays on one thread where the team would be faster, by up to 1.6 times (5 us a call).
 
 The first call above 128 cases that needs the measurement takes about 1.3 to 1.7 ms on macOS, against 0.25 ms before. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
 
