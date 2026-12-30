@@ -31,6 +31,19 @@ void excali_solve_plane(const double r1[3], const double r2[3], double tof, doub
                         int direction, int nrev, int branch, const double plane_normal[3],
                         double v1[3], double v2[3], int *status);
 
+/* One case's arguments and results in one block, for callers whose argument
+ * passing is costly (python/excali.py passes this one pointer). */
+typedef struct {
+  double r1[3], r2[3], tof, mu;
+  int direction, nrev, branch, use_plane;
+  double plane_normal[3]; /* read only when use_plane != 0 */
+  double v1[3], v2[3];    /* results */
+} excali_record;
+
+/* excali_solve (use_plane = 0) or excali_solve_plane on *rec; returns the
+ * status. Threads need their own records. */
+int excali_solve_record(excali_record *rec);
+
 /* n cases with mu = 1 (the Fortran excali_batch). half[i] is the geometry
  * flag: -1 degenerate, 0 ordinary, 1 near-collinear. */
 void excali_batch(int n, const double (*r1)[3], const double (*r2)[3], const double *tof,

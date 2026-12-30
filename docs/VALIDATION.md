@@ -1493,3 +1493,26 @@ minimum) instead of passing the case to the fallback. Near-collinear geometry
   minimum, single 90 -> 35, batch 85 -> 37; multi-revolution batch with half the
   times cut a thousandfold, single 126 -> 110, batch 77 -> 61. Feasible sets are within noise.
   Times within 0.003% of the minimum cost what they did.
+
+## Python call overhead; scaling of excali_batch_mu (2026-12-29)
+
+`python/excali.py` `solve` passes one pointer to a reused `excali_record` (`excali_solve_record`) in place of eleven ctypes arguments; `batch` takes array addresses without `.ctypes.data`. `excali_batch_mu` multiplies the times and solved velocities by sqrt(mu) inside `excali_batch`'s blocks (optional argument `rtmu`) instead of in serial loops around it, and no longer copies `tof` into an allocated array. Results are bit-identical.
+
+Apple silicon, GNU Fortran 16.2, Python 3.14, mu = 398600.4418; before -> after, ns.
+
+| Python (best of 5) | before | after |
+|---|---:|---:|
+| `solve`, float64 arrays | 4050-4090 | 1055 |
+| `solve`, lists of floats | 4470-4560 | 1065-1075 |
+| `batch` of 10, per case | 1120 | 745-785 |
+| `batch` of 1,000, per case | 95 | 86-94 |
+| `batch` of 1,000,000, per case | 12.3 | 10.7 (one run of two: 15.9) |
+
+An empty C function called through ctypes with one pointer takes 112 ns, `excali_solve_record` on a filled record 262 ns, and a Python function that only returns two new (3,) views of a copied array 283 ns. The overhead above the solve fell about 4.4 times (3,900 to 900 ns).
+
+| `excali_batch_mu`, 1,000,000 mixed cases, per case (best of 7, interleaved, three runs) | 1 thread | 2 | 4 | 6 |
+|---|---:|---:|---:|---:|
+| before | 63.4-65.0 | 34.0-34.6 | 19.0-19.1 | 13.6-13.8 |
+| after | 63.2-64.8 | 33.6-34.2 | 17.8-18.1 | 12.3 |
+
+The mu = 1 Fortran paths are unchanged in time (0.94-1.02x over three rounds). Accuracy and statuses against quad-precision references are unchanged.

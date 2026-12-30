@@ -61,7 +61,8 @@ excali_batch_mu(n, R1, R2, TOF, 398600.4418, DIR, NREV, BR, V1, V2, STATUS, HALF
 
 - `excali_solve` / `excali_solve_plane`: one dimensional case (the Fortran `excali_solve`); the second takes the transfer-plane normal for exactly antipodal endpoints.
 - `excali_batch`: `n` cases with `mu = 1` (the Fortran `excali_batch`).
-- `excali_batch_mu`: `n` cases sharing one `mu`. It matches per-case `excali_solve` to rounding, with identical statuses. Extreme units, where `tof*sqrt(mu)` overflows, return -1; use `excali_solve` there.
+- `excali_solve_record`: one case with its arguments and results in an `excali_record`, for callers whose argument passing is costly (the Python `solve`).
+- `excali_batch_mu`: `n` cases sharing one `mu`, rescaled block by block in the batch's threads. It matches per-case `excali_solve` to rounding, with identical statuses. Extreme units, where `tof*sqrt(mu)` overflows, return -1; use `excali_solve` there.
 
 Arrays of 3-vectors are `double[n][3]`, which have the same bytes as the Fortran `(3,n)` arrays, so nothing is copied. Integer arguments are C `int`. With `EXCALI_OPENMP=ON` the library links OpenMP and `excali_batch` runs its blocks in parallel above 128 cases.
 
@@ -75,7 +76,7 @@ v1, v2, status, half = excali.batch(R1, R2, TOF, mu=398600.4418, direction=1, nr
 
 - `R1` and `R2` are `(n, 3)` arrays and `TOF` is `(n,)`. Float64 C-contiguous inputs and int32 index arrays are passed without a copy, and `out=` fills existing arrays. Other dtypes or layouts are converted.
 - ctypes releases the GIL during the call, so threads can call concurrently.
-- Each call costs about 10–30 µs of Python overhead. Use batches: at 1,000 cases per call the per-case time is within about 10% of the Fortran batch.
+- A `solve` call takes about 1 µs, of which the solve itself is about 0.15 µs (Apple silicon, Python 3.14); the rest is Python and NumPy. Use batches: per case, about 0.75 µs at 10 cases per call and 0.09 µs at 1,000.
 - Tests: `python -m pytest python` with `EXCALI_LIBRARY` pointing at the built library.
 
 ## Method

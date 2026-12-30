@@ -129,3 +129,100 @@ def test_threads():
     for r in results:
         np.testing.assert_array_equal(r[2], ref[2])
         np.testing.assert_array_equal(r[0], ref[0])
+
+
+def direct(lib, r1, r2, tof, mu, d, m, br, pn=None):
+    """One case through excali_solve(_plane), converting as the wrapper should."""
+    a, b = (np.ascontiguousarray(x, dtype=np.float64) for x in (r1, r2))
+    w1, w2, s = np.empty(3), np.empty(3), ctypes.c_int()
+    args = (a.ctypes.data, b.ctypes.data, float(tof), float(mu), int(d), int(m), int(br))
+    if pn is None:
+        lib.excali_solve(*args, w1.ctypes.data, w2.ctypes.data, ctypes.byref(s))
+    else:
+        p = np.ascontiguousarray(pn, dtype=np.float64)
+        lib.excali_solve_plane(*args, p.ctypes.data, w1.ctypes.data, w2.ctypes.data, ctypes.byref(s))
+    return w1, w2, s.value
+
+
+def same_result(res, ref):
+    v1, v2, st = res
+    assert type(st) is int and st == ref[2]
+    for v, w in ((v1, ref[0]), (v2, ref[1])):
+        assert v.shape == (3,) and v.dtype == np.float64 and v.flags.writeable
+        np.testing.assert_array_equal(v, w)
+
+
+def test_solve_input_types():
+    lib = excali.load()
+    a, b = [7000.0, 100.0, 20.0], [-200.0, 8000.0, 30.0]
+    strided = np.array([a, b]).T.copy()
+    readonly = np.array(a)
+    readonly.flags.writeable = False
+    forms = [(a, b), (tuple(a), tuple(b)), (np.array(a), np.array(b)), (strided[:, 0], strided[:, 1]),
+             (np.array(a, np.float32), np.array(b, np.int64)), ([7000, 100, 20], [-200, 8000, 30]),
+             (readonly, np.array(b, ">f8")), ([np.float64(x) for x in a], b)]
+    for r1, r2 in forms:
+        for tof in (3000.0, 3000, np.float64(3000), np.float32(3000)):
+            same_result(excali.solve(r1, r2, tof, MU), direct(lib, r1, r2, tof, MU, 1, 0, -1))
+    # Integer arguments are truncated by int(), then to a C int.
+    for d, m, br in ((1.9, 0, -1), (np.int64(-1), np.int32(0), 1), (2**32 + 1, 2**32, -1), (2**40, 2**100, 2**31)):
+        same_result(excali.solve(a, b, 3000.0, MU, d, m, br), direct(lib, a, b, 3000.0, MU, d, m, br))
+    same_result(excali.solve([1, 0, 0], [-1, 0, 0], 3.0, plane_normal=(0, 0, 1)),
+                direct(lib, [1, 0, 0], [-1, 0, 0], 3.0, 1.0, 1, 0, -1, [0, 0, 1]))
+    # Each call returns its own arrays.
+    first = excali.solve(a, b, 3000.0, MU)[0]
+    kept = first.copy()
+    excali.solve(b, a, 4000.0, MU)
+    np.testing.assert_array_equal(first, kept)
+
+
+def test_solve_errors():
+    ok = [1.0, 0.0, 0.0]
+    for bad, shape in (([1.0, 0.0], "(2,)"), (np.zeros((3, 1)), "(3, 1)"), (1.0, "(1,)"), (np.zeros(4), "(4,)")):
+        for name, args in (("r1", (bad, ok)), ("r2", (ok, bad))):
+            with pytest.raises(ValueError) as e:
+                excali.solve(*args, 1.0)
+            assert str(e.value) == f"{name} must have shape (3,), got {shape}"
+    with pytest.raises(ValueError, match="plane_normal"):
+        excali.solve(ok, ok, 1.0, plane_normal=[1.0])
+    with pytest.raises(ValueError):
+        excali.solve(["a", "b", "c"], ok, 1.0)
+    with pytest.raises(TypeError):
+        excali.solve(ok, ok, None)
+
+
+def test_solve_threads():
+    r1, r2, tof, d, m, br = cases(2000, seed=7)
+    ref = [excali.solve(r1[i], r2[i], tof[i], MU, d[i], m[i], br[i]) for i in range(2000)]
+    wrong = []
+
+    def work(k):
+        for _ in range(5):
+            for i in range(k, 2000, 3):
+                v1, v2, st = excali.solve(r1[i], r2[i], tof[i], MU, d[i], m[i], br[i])
+                if st != ref[i][2] or not (np.array_equal(v1, ref[i][0], equal_nan=True)
+                                           and np.array_equal(v2, ref[i][1], equal_nan=True)):
+                    wrong.append((k, i))
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)   # switch threads often, within the wrapper too
+    try:
+        th = [threading.Thread(target=work, args=(k,)) for k in range(6)]
+        for t in th:
+            t.start()
+        for t in th:
+            t.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert not wrong
+
+
+def test_batch_readonly():
+    r1, r2, tof, d, m, br = cases(20, seed=8)
+    ref = excali.batch(r1, r2, tof, MU, d, m, br)
+    for x in (r1, r2, tof, d, m, br):
+        x.flags.writeable = False
+    res = excali.batch(r1, r2, tof, MU, d, m, br)
+    for x, y in zip(res, ref):
+        np.testing.assert_array_equal(x, y)
+    assert excali._address(r1) == r1.ctypes.data and excali._address(res[0]) == res[0].ctypes.data

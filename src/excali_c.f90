@@ -13,6 +13,16 @@ module excali_c
    ! default integer kind (true for gfortran); this fails to compile otherwise.
    integer,parameter::int_kind_check(merge(1,-1,c_int==kind(0)))=0
    public :: excali_solve_c, excali_solve_plane_c, excali_batch_c, excali_batch_mu_c, excali_c_data_address
+   public :: excali_record, excali_solve_record_c
+
+   ! One case's arguments and results in one block (excali_record in excali.h),
+   ! so that a caller with costly argument passing (python/excali.py) passes
+   ! one pointer.
+   type,bind(C)::excali_record
+      real(c_double)::r1(3),r2(3),tof,mu
+      integer(c_int)::direction,nrev,branch,use_plane
+      real(c_double)::plane_normal(3),v1(3),v2(3)
+   end type
 
 contains
 
@@ -42,6 +52,20 @@ contains
       call excali_solve(r1,r2,tof,mu,int(direction),int(nrev),int(branch),v1,v2,s,plane_normal)
       status=int(s,c_int)
    end subroutine
+
+   ! As excali_solve (use_plane = 0) or excali_solve_plane, on one record;
+   ! returns the status.
+   integer(c_int) function excali_solve_record_c(rec) bind(C,name='excali_solve_record')
+      type(excali_record),intent(inout)::rec
+      integer::s
+      if(rec%use_plane==0)then
+         call excali_solve(rec%r1,rec%r2,rec%tof,rec%mu,int(rec%direction),int(rec%nrev),int(rec%branch),rec%v1,rec%v2,s)
+      else
+         call excali_solve(rec%r1,rec%r2,rec%tof,rec%mu,int(rec%direction),int(rec%nrev),int(rec%branch),rec%v1,rec%v2,s, &
+            rec%plane_normal)
+      endif
+      excali_solve_record_c=int(s,c_int)
+   end function
 
    ! n normalized cases (mu = 1, any distance unit consistent with tof):
    ! the Fortran excali_batch. half(i) is the geometry flag (-1/0/1).

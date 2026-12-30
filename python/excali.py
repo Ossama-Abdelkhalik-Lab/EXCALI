@@ -14,6 +14,7 @@ libexcali_c.{dylib,so,dll} in the given build directory or ../build.
 """
 import ctypes
 import os
+import struct
 import sys
 
 import numpy as np
@@ -24,11 +25,29 @@ STATUS = {0: "solved", 1: "coalesced roots at minimum time", 2: "solved, low con
           -4: "numerical failure"}
 
 _lib = None
+_solve_record = None
+
+# solve() passes one pointer to a reused excali_record (include/excali.h):
+# looking up array addresses and converting arguments in ctypes costs about
+# 100 times the solve. _pool holds the records not in use; list pop and append
+# are atomic, so each call (in any thread, or re-entered) has its own.
+_pool = []
+# r1, r2 (each the 24 bytes of 3 doubles), tof, mu; direction, nrev, branch, use_plane
+_HEAD = struct.Struct("24s24s2d4i")
+_VEC = struct.Struct("3d")      # one 3-vector; plane_normal follows the head
+_RECORD_SIZE = _HEAD.size + _VEC.size + 6 * 8   # then v1, v2
+_F8 = np.dtype(np.float64)
+_byte = ctypes.c_char
+
+
+def _record():
+    buf = (ctypes.c_double * (_RECORD_SIZE // 8))()
+    return buf, ctypes.byref(buf), np.frombuffer(buf, offset=_RECORD_SIZE - 6 * 8)
 
 
 def load(path=None):
     """Load the C library (once). path: the library file or its directory."""
-    global _lib
+    global _lib, _solve_record
     if _lib is not None and path is None:
         return _lib
     name = {"darwin": "libexcali_c.dylib", "win32": "excali_c.dll"}.get(sys.platform, "libexcali_c.so")
@@ -56,6 +75,9 @@ def load(path=None):
     lib.excali_c_data_address.restype = ctypes.c_ssize_t
     for f in ("excali_solve", "excali_solve_plane", "excali_batch", "excali_batch_mu"):
         getattr(lib, f).restype = None
+    # No argtypes: the one argument is a byref made by _record, and the
+    # default restype is int; declaring them adds to every call.
+    _solve_record = lib.excali_solve_record
     _lib = lib
     return lib
 
@@ -68,20 +90,61 @@ def _vec(x, name):
     return a
 
 
+def _bytes3(x, name):
+    """The bytes of the 3 doubles of x, with _vec's conversions and errors."""
+    if (type(x) is list or type(x) is tuple) and len(x) == 3:
+        a, b, c = x
+        if type(a) is float and type(b) is float and type(c) is float:
+            return _VEC.pack(a, b, c)
+    return _vec(x, name).tobytes()
+
+
+def _wrap(i):
+    """i reduced to a C int, as ctypes does for a c_int argument."""
+    return (i + 0x80000000 & 0xFFFFFFFF) - 0x80000000
+
+
 def solve(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, plane_normal=None):
     """One transfer. Returns (v1, v2, status); velocities are NaN unless
     status is 0, 1 or 2."""
-    lib = load()
-    v = np.empty(6)
-    st = ctypes.c_int()
-    a, b = _vec(r1, "r1"), _vec(r2, "r2")
-    p = v.ctypes.data
-    args = (a.ctypes.data, b.ctypes.data, float(tof), float(mu), int(direction), int(nrev), int(branch))
-    if plane_normal is None:
-        lib.excali_solve(*args, p, p + 24, ctypes.byref(st))
+    if _lib is None:
+        load()
+    # A float64 (3,) array, the usual input, is read here; the rest, and the
+    # conversions that would do nothing, cost a call each.
+    if type(r1) is np.ndarray and r1.dtype is _F8 and r1.shape == (3,):
+        a = r1.tobytes()
     else:
-        lib.excali_solve_plane(*args, _vec(plane_normal, "plane_normal").ctypes.data, p, p + 24, ctypes.byref(st))
-    return v[:3], v[3:], st.value
+        a = _bytes3(r1, "r1")
+    if type(r2) is np.ndarray and r2.dtype is _F8 and r2.shape == (3,):
+        b = r2.tobytes()
+    else:
+        b = _bytes3(r2, "r2")
+    if type(tof) is not float:
+        tof = float(tof)
+    if type(mu) is not float:
+        mu = float(mu)
+    if type(direction) is not int:
+        direction = int(direction)
+    if type(nrev) is not int:
+        nrev = int(nrev)
+    if type(branch) is not int:
+        branch = int(branch)
+    plane = None if plane_normal is None else _bytes3(plane_normal, "plane_normal")
+    try:
+        rec = _pool.pop()
+    except IndexError:
+        rec = _record()
+    buf, ref, out = rec
+    try:
+        _HEAD.pack_into(buf, 0, a, b, tof, mu, direction, nrev, branch, plane is not None)
+    except struct.error:    # an integer outside the C int range
+        _HEAD.pack_into(buf, 0, a, b, tof, mu, _wrap(direction), _wrap(nrev), _wrap(branch), plane is not None)
+    if plane is not None:
+        struct.pack_into("24s", buf, _HEAD.size, plane)
+    status = _solve_record(ref)
+    v = out.copy()
+    _pool.append(rec)
+    return v[:3], v[3:], status
 
 
 def _rows(x, n, name):
@@ -103,6 +166,14 @@ def _ints(x, n, name):
     if a.shape != (n,):
         raise ValueError(f"{name} must be a scalar or have shape ({n},), got {a.shape}")
     return a
+
+
+def _address(a):
+    """a.ctypes.data, three times quicker for a writeable array."""
+    try:
+        return ctypes.addressof(_byte.from_buffer(a))
+    except (TypeError, ValueError):   # read-only
+        return a.ctypes.data
 
 
 def batch(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, out=None):
@@ -129,7 +200,7 @@ def batch(r1, r2, tof, mu=1.0, direction=1, nrev=0, branch=-1, out=None):
                          "C-contiguous and writeable")
     if n == 0:
         return out
-    ptr = [x.ctypes.data for x in (a, b, t, d, m, br, v1, v2, st, hf)]
+    ptr = [_address(x) for x in (a, b, t, d, m, br, v1, v2, st, hf)]
     if float(mu) == 1.0:
         lib.excali_batch(n, *ptr)
     else:
