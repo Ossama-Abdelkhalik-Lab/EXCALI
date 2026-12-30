@@ -1,6 +1,9 @@
 ! solve_block's formulas for one case, straight-line (solve_block documents them).
 ! status 0: solved; 5: clearly below the minimum time; -9: left to excali_one's stages.
+! Not inlined: inside excali_one, gfortran 13 and 14 keep more of its values on the stack
+! (multiple revolutions 5-7% slower on ARM).
 pure subroutine solve_case(r1,r2,tof,dir,v1,v2,st,hf,nr,br)
+!GCC$ ATTRIBUTES noinline :: solve_case
 real(dp),intent(in)::r1(3),r2(3),tof
 integer,intent(in)::dir,nr,br
 real(dp),intent(out)::v1(3),v2(3)
