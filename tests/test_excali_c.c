@@ -167,6 +167,28 @@ int main(void) {
     }
     printf("batch_mu vs per-case solve: worst relative velocity difference %.2e\n", worst);
     if (worst > 1e-9) { bad++; printf("batch_mu disagrees with excali_solve beyond rounding\n"); }
+    /* excali_batch_mu scales block by block: the same bits as the mu = 1 batch
+     * scaled here, at sizes around the 64-case blocks, and for a mu /= 1 whose
+     * square root rounds to 1. */
+    int sizes[6] = {1, 63, 64, 65, 129, NC};
+    double mus[2] = {398600.4418, 1.0 + 0x1.0p-52};
+    for (int m = 0; m < 2; m++)
+      for (int q = 0; q < 6; q++) {
+        int n = sizes[q], fail = 0;
+        double root = sqrt(mus[m]), ts[NC];
+        for (int i = 0; i < NC; i++) ts[i] = tm[i] * root;
+        excali_batch_mu(n, R1, R2, tm, mus[m], DIR, NREV, BR, A1, A2, SA, HA);
+        ref_batch(n, &R1[0][0], &R2[0][0], ts, DIR, NREV, BR, &B1[0][0], &B2[0][0], SB, HB);
+        for (int i = 0; i < n; i++) {
+          fail = fail || SA[i] != SB[i] || HA[i] != HB[i];
+          for (int k = 0; k < 3; k++) {
+            int solved = SB[i] >= 0 && SB[i] <= 2;
+            fail = fail || !same(A1[i][k], solved ? B1[i][k] * root : B1[i][k]) ||
+                   !same(A2[i][k], solved ? B2[i][k] * root : B2[i][k]);
+          }
+        }
+        if (fail) { bad++; printf("batch_mu n=%d mu=%.17g differs from the scaled mu = 1 batch\n", n, mus[m]); }
+      }
     /* Invalid mu: every case -1 with NaN outputs. */
     excali_batch_mu(3, R1, R2, tm, -1.0, DIR, NREV, BR, A1, A2, SA, HA);
     for (int i = 0; i < 3; i++)

@@ -57,10 +57,9 @@ contains
       call excali_batch(int(n),r1,r2,tof,direction,v1,v2,status,half,nrev,branch)
    end subroutine
 
-   ! n cases with one gravitational parameter mu: time is rescaled by
-   ! sqrt(mu) (a temporary copy of tof) and velocities by sqrt(mu) in place;
-   ! mu = 1 calls excali_batch directly. Results agree with per-case
-   ! excali_solve to rounding (statuses identical).
+   ! n cases with one gravitational parameter mu: excali_batch multiplies the
+   ! times and the solved velocities by sqrt(mu), block by block in its threads.
+   ! Results agree with per-case excali_solve to rounding (statuses identical).
    subroutine excali_batch_mu_c(n,r1,r2,tof,mu,direction,nrev,branch,v1,v2,status,half) bind(C,name='excali_batch_mu')
       integer(c_int),value,intent(in)::n
       real(c_double),value,intent(in)::mu
@@ -68,9 +67,6 @@ contains
       integer(c_int),intent(in)::direction(*),nrev(*),branch(*)
       real(c_double),intent(out)::v1(3,*),v2(3,*)
       integer(c_int),intent(out)::status(*),half(*)
-      real(c_double),allocatable::tt(:)
-      real(c_double)::sm
-      integer::i
       if(n<=0)return
       if(.not.(mu>0.and.mu<huge(mu)))then
          ! Invalid mu: every case is invalid input, outputs NaN.
@@ -78,19 +74,7 @@ contains
          status(1:n)=-1;half(1:n)=0
          return
       endif
-      if(mu==1)then
-         call excali_batch_c(n,r1,r2,tof,direction,nrev,branch,v1,v2,status,half)
-         return
-      endif
-      sm=sqrt(mu)
-      allocate(tt(n))
-      tt=tof(1:n)*sm
-      call excali_batch(int(n),r1,r2,tt,direction,v1,v2,status,half,nrev,branch)
-      do i=1,n
-         if(status(i)>=0.and.status(i)<=2)then
-            v1(:,i)=v1(:,i)*sm;v2(:,i)=v2(:,i)*sm
-         endif
-      enddo
+      call excali_batch(int(n),r1,r2,tof,direction,v1,v2,status,half,nrev,branch,sqrt(mu))
    end subroutine
 
    ! Diagnostic: the address Fortran sees for x (used by the tests to check

@@ -37,8 +37,8 @@ void excali_batch(int n, const double (*r1)[3], const double (*r2)[3], const dou
                   const int *direction, const int *nrev, const int *branch,
                   double (*v1)[3], double (*v2)[3], int *status, int *half);
 
-/* n cases sharing one mu. Time is rescaled by sqrt(mu) in a temporary copy of
- * tof; results agree with per-case excali_solve to rounding (statuses
+/* n cases sharing one mu. Times and velocities are rescaled by sqrt(mu) inside
+ * the batch's threads; results agree with per-case excali_solve to rounding (statuses
  * identical). Extreme units that overflow tof*sqrt(mu) return status -1:
  * use excali_solve there. */
 void excali_batch_mu(int n, const double (*r1)[3], const double (*r2)[3], const double *tof,

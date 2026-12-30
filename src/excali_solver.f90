@@ -549,19 +549,26 @@ contains
    ! (batch_block): solve_block takes most cases as vectorized loops,
    ! rectangle_block the rest stage by stage. Agrees with
    ! excali_one (see there). One case runs excali_one itself.
-   subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch)
+   subroutine excali_batch(n,r1,r2,tof,direction,v1,v2,status,half,nrev,branch,rtmu)
    integer,intent(in)   :: n
    real(dp),intent(in)  :: r1(3,n),r2(3,n),tof(n)
    integer,intent(in)   :: direction(n),nrev(n),branch(n)
    real(dp),intent(out) :: v1(3,n),v2(3,n)
    integer,intent(out)  :: status(n),half(n)
+   ! sqrt(mu) (excali_batch_mu in excali_c.f90): each block multiplies its times
+   ! by it, and its solved velocities afterwards, inside the threaded loop.
+   real(dp),intent(in),optional :: rtmu
+   real(dp) :: s
    integer :: i0
+   s=1
+   if(present(rtmu))s=rtmu
    ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
    ! differ by 10x); up to 2 blocks stay serial, the cutoff with the smallest
    ! worst-case region overhead on Linux and macOS (docs/VALIDATION.md).
    if(n==1)then
       ! One case: the straight-line path (no block arrays), about 20% faster.
-      call excali_one(r1(:,1),r2(:,1),tof(1),direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
+      call scale_back(1,1)
    elseif(n<=2*nb)then
       do i0=1,n,nb
          call batch_block(i0)
@@ -579,19 +586,32 @@ contains
    subroutine batch_block(i0)
       integer,intent(in)::i0
       integer::nc,j,k,m,ix(nb),dg(nb),mg(nb),bg(nb),sg(nb),hg(nb)
-      real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb)
+      real(dp)::p1(3,nb),p2(3,nb),tg(nb),w1(3,nb),w2(3,nb),tb(nb)
       nc=min(nb,n-i0+1)
-      call solve_block(nc,r1(1,i0),r2(1,i0),tof(i0),direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
+      tb(1:nc)=tof(i0:i0+nc-1)*s
+      call solve_block(nc,r1(1,i0),r2(1,i0),tb,direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
       m=0
       do j=i0,i0+nc-1
          if(status(j)==0.or.status(j)==5)cycle
          m=m+1;ix(m)=j
-         p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tof(j);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
+         p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tb(j-i0+1);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
       enddo
-      if(m==0)return
-      call rectangle_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
-      do j=1,m
-         k=ix(j);v1(:,k)=w1(:,j);v2(:,k)=w2(:,j);status(k)=sg(j);half(k)=hg(j)
+      if(m>0)then
+         call rectangle_block(m,p1,p2,tg,dg,w1,w2,sg,hg,mg,bg)
+         do j=1,m
+            k=ix(j);v1(:,k)=w1(:,j);v2(:,k)=w2(:,j);status(k)=sg(j);half(k)=hg(j)
+         enddo
+      endif
+      call scale_back(i0,i0+nc-1)
+   end subroutine
+   subroutine scale_back(i0,i1)
+      integer,intent(in)::i0,i1
+      integer::j
+      if(s==1)return
+      do j=i0,i1
+         if(status(j)>=0.and.status(j)<=2)then
+            v1(:,j)=v1(:,j)*s;v2(:,j)=v2(:,j)*s
+         endif
       enddo
    end subroutine
    end subroutine excali_batch
