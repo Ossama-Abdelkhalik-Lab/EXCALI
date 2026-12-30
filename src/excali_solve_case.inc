@@ -6,11 +6,11 @@ integer,intent(in)::dir,nr,br
 real(dp),intent(out)::v1(3),v2(3)
 integer,intent(out)::st,hf
 real(dp)::n1,n2,nn,rr,d,p,q,r,z,w,y,e1(3),e2(3),dx(3),c(3),cc,a2,b2,as,b,ab,k2,t,th,ds,dr
-real(dp)::a,cf,yc,f,f1,f2,f3,g,g1,g2,g3,y0,y1,y2,q1,q2,iq,is,e,cs,s22,yy,sh,ch,sn,cn,x,mc,sgn,rb,sig,s4,cm,vs,mu,pole,span,i1,i2,x1,x2,hl,d1
+real(dp)::a,cf,yc,f,f1,f2,f3,g,g1,g2,g3,y0,y1,y2,q1,q2,iq,is,e,cs,s22,yy,sh,ch,sn,cn,x,mc,sgn,rb,sig,s4,cm,vs,mu,pole,span,i1,i2,x1,x2,hl,d1,ys,xs
 real(dp)::ef(2),ed(2),es(2),fk(2),fk1(2),fk2(2),yk(2),gk(2),gk1(2),gk2(2)
 real(real32)::wk(4),wt(4),r4(4),m1
 integer::j,k,h,ii
-logical::fg
+logical::fg,up
 st=-9;hf=0
 if(abs(dir)/=1.or.nr<0)return
 n1=sqrt(r1(1)*r1(1)+r1(2)*r1(2)+r1(3)*r1(3));n2=sqrt(r2(1)*r2(1)+r2(2)*r2(2)+r2(3)*r2(3))
@@ -46,6 +46,8 @@ if(nr==0.and.t<th)then
  cs=cf*(1+((wt(1)*r4(1)+wt(2)*r4(2))+(wt(3)*r4(3)+wt(4)*r4(4)))*yc)
  w=1-cs;y=merge(y0+b*w,1-b*cs,cs<=1.6_dp)                   ! y0+b*w: no cancellation at small chords
  rb=min(1+cs,y/ab);hl=rect_width*rb;a=b*rsqrt2
+ ! The later choices between formulas test the starter, so they do not wait for the root.
+ ys=y;xs=cs;up=b*(2*cs-1)>1;fg=up.or.(b>0.and.abs(cs-1)<.05_dp)
  if(cs<=1.6_dp)then
   do k=1,2
    w=(1-cs)+(2*k-3)*hl
@@ -80,13 +82,13 @@ if(nr==0.and.t<th)then
  else
   s22=-(x-1)*(x+1);yy=1-b*x
  endif
- if(b*(2*x-1)>1)then                                        ! near y = 0: sqrt(y) = t/(y*F+a)
+ if(up)then                                                 ! near y = 0: sqrt(y) = t/(y*F+a)
   p=.5_dp*(gk(2)+gk(1));q=.5_dp*(gk(2)-gk(1));f1=.5_dp*(gk1(2)-gk1(1));g1=.5_dp*(gk1(2)+gk1(1))-q
   f2=.5_dp*(gk2(2)+gk2(1));g2=.5_dp*(gk2(2)-gk2(1));e=z*z
   f3=(f2-f1)*.125_dp;f2=.5_dp*f1-2*f3;g3=(g2-3*g1)*.125_dp;g2=.5_dp*g1-2*g3
-  p=t/(((p-f2-f3)+e*(f2+e*f3))+z*((q-g2-g3)+e*(g2+e*g3)));yy=p*p;fg=.true.
+  p=t/(((p-f2-f3)+e*(f2+e*f3))+z*((q-g2-g3)+e*(g2+e*g3)));yy=p*p
  endif
- cs=x;if(b>0.and.abs(cs-1)<.05_dp)fg=.true.
+ cs=x
 else
  if(k2<=st_qk0**4)return
  w=sqrt(sqrt(k2))-st_qk0
@@ -147,7 +149,7 @@ else
  sh=p+p*z*(((-rf(3)+z*rf(5))+q*(-rf(7)+z*rf(9)))+r*((-rf(11)+z*rf(13))-q*rf(15)))
  ch=1+z*(((-rf(2)+z*rf(4))+q*(-rf(6)+z*rf(8)))+r*((-rf(10)+z*rf(12))+q*(-rf(14)+z*rf(16))))
  sn=2*sh*ch;cn=(ch-sh)*(ch+sh)
- y=y0+2*b*sh*sh;hl=rect_width*rb
+ y=y0+2*b*sh*sh;hl=rect_width*rb;ys=y;xs=sgn*cn
  z=hl*hl;p=z*(.5_dp-z*(1._dp/24));r=hl-hl*z*(1._dp/6)        ! 1-cos, sin of the half-width
  do k=1,2
   ii=2*k-3;d1=ii*r;ch=sn+(cn*d1-sn*p);w=cn*p+sn*d1;a=cn-w    ! sin, y's change, cos at the end
@@ -167,17 +169,17 @@ endif
 st=0;if(cc<1e-8_dp*nn**2)hf=1
 ! Velocities.
 z=1/sqrt(rr*yy);y=z/as;w=rr*yy
-i1=abs(dr+w)-.5_dp*abs(dr);i2=abs(dr-w)-.5_dp*abs(dr)
+i1=abs(dr+rr*ys)-.5_dp*abs(dr);i2=abs(dr-rr*ys)-.5_dp*abs(dr)
 if((fg.and.a2>.18_dp*nn).or.(a2>1.5_dp*nn.and.i1>0.and.i2>0))then
  q=w*y;dx=y*dx                                              ! Lagrange f,g
  v1=(q/n1)*r1+dx;v2=dx-(q/n2)*r2
  return
 endif
 p=sqrt2*cs;q=as/n1;r=as/n2;x1=q-p;x2=r-p
-if(as*cs>0)then                                             ! radial terms without cancellation
+if(as*xs>0)then                                             ! radial terms without cancellation
  i1=1/nn;w=2*s22-i1*b2;g=i1*a2*dr
- if(abs(q+p)>.5_dp)x1=(w+g/n1)/(q+p)
- if(abs(r+p)>.5_dp)x2=(w-g/n2)/(r+p)
+ if(abs(q+sqrt2*xs)>.5_dp)x1=(w+g/n1)/(q+p)
+ if(abs(r+sqrt2*xs)>.5_dp)x2=(w-g/n2)/(r+p)
 endif
 x1=z*(x1/n1);x2=-z*(x2/n2)
 if(cc>.25_dp*(nn*nn))then
