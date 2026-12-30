@@ -1710,3 +1710,49 @@ Largest |dv|/|v| over 12 random long-way cases a row, rotated in 3-D, against 60
 - **Time** (M1 Pro, 6 interleaved rounds, against the previous commit): `t_low` single +0.5%, batches 1.3% faster; hyperbolas at 1e-3 to 0.3 of the parabolic time, single +2% (2 ns), batches 1.7% faster.
 - **Native Linux** (GitHub runners, GCC 13 and 14): `excali_one` and `excali_solve` are within 3% of the single-method commit on AMD EPYC 9V45 and 7763 and on Neoverse N2. Against `main` before the work of 2026-12-29, batches of 1,000 are 1.07 to 1.37 times as fast with `-O3` and `excali_solve` 1.12 to 1.35 times. `excali_one` ranges from 1.17 times as fast to 6% slower with `-O3`, and to 8% slower with this library's flags; the slowest is Neoverse N2 with GCC 13, a combination not in the entries above.
 - **Test:** `fast_long_way` in `tests/test_excali_standalone.f90` compares single and batch with quad-precision solutions up to `cosh w = 1e12`; the previous code fails it.
+
+## Source in three files (2026-12-30)
+
+The solver code is now in one file, `src/excali_solver.f90`, and every table in `src/excali_starters.inc`, written by one generator, `tools/gen_starters.py`. `src/excali_c.f90` is unchanged. Earlier entries name files that no longer exist:
+
+| Before | Now |
+|---|---|
+| `src/excali_solve_case.inc` | section 2 of `src/excali_solver.f90`, `solve_case` |
+| `src/excali_nearly_closed.inc` | section 4, `nearly_closed` |
+| `src/excali_solve_block.inc` | section 6, `solve_block` |
+| `src/excali_jacobian.inc` | section 7, `case_jacobian` |
+| `src/excali_nearly_closed_tables.inc`, `tools/gen_nearly_closed.py` | `src/excali_starters.inc`, `tools/gen_starters.py` |
+
+**Results** are bit-identical to the previous source: every table value, and velocities, statuses, half flags and derivatives of all five public routines on 21 test sets and 2 million random cases, with `-O3` and with this library's flags (34.6 million results, Apple M1 Pro, GNU Fortran 16.2). Smaller sets are identical on Linux with GCC 13 and 14, on x86-64 (also with `-march=x86-64-v3 -ffp-contract=fast`) and ARM64. Accuracy is therefore that of the entries above.
+
+**Formulas written twice.** `solve_case` and `solve_block` repeat about ten formulas. Each was moved into one shared procedure and timed against the moved source on an M1 Pro; those not slower there were also timed on GitHub's Linux runners (AMD EPYC 9V45 and 7763, Intel Xeon 6975P, Neoverse N2 and V3; GCC 13 and 14; `-O3`, this library's flags, and `-march=x86-64-v3` on x86). A formula stays shared only where results are identical and neither single solves nor batches get slower:
+
+| Formula | Shared | Why |
+|---|---|---|
+| rectangle ratio, `rectangle_root` | yes | |
+| 1-cos and sin of small offsets, `small_angle` | yes | |
+| cubic interpolation weights, `cubic_weights` | yes | |
+| sine and cosine series of `v/2` | no | as one procedure, batches up to 7% slower; as two functions, together with the three above, single solves up to 5% slower with this library's flags (Xeon 6975P, GCC 14); on their own up to 5% faster with `-O3` (EPYC 7763, GCC 14) |
+| `F`, `F'`, `F''` through the parabola | no | batches up to 20% slower, single solves up to 13%; as three functions 14% and 11% |
+| value at the root from both ends | no | batches up to 6% slower |
+| `G` and its derivatives near a pole | no | single solves up to 7% slower (GCC 13) |
+| table rows of multiple revolutions | no | batches up to 7% slower |
+| `1/(T-t)` and its derivatives at an end | no | same speed, but the last digit of single solves changes in about 0.02% of cases |
+| `G` on fast hyperbolas; table rows in `solve_case` | no | same speed, but last digits of some single solves change |
+
+Two of the shared ones, `rectangle_root` and `cubic_weights`, showed batches up to 28% slower in one of the six x86 builds of the first Linux run. That was noise: the unchanged source showed 18% in another build, the batch code with `cubic_weights` was the same instruction for instruction, and a second run with two copies of each gave at most 1.6%.
+
+Most of the slowdowns come from the compiler: with plain `-O3`, gfortran leaves a longer procedure as a call, which stops the batch loop around it from vectorizing. The three formulas save only a few lines, so they are in section 8 of the same file and not in one of their own.
+
+**Time** against the previous source, single solves (`excali_one`, `excali_solve`) and batches of 10, 100 and 1,000, before and after 90 degrees, fast hyperbolas and multiple revolutions; change of the best of 30 interleaved rounds, one thread. "Repeat" is the largest change either way between the previous source and the moved source without shared formulas, whose machine code is the same except for register names and a few reordered instructions:
+
+| Native Linux | single solves | batches | repeat |
+|---|---:|---:|---:|
+| EPYC 7763, GCC 13 | -0.3 to +0.4% | -1.3 to +0.8% | 1.0% |
+| EPYC 7763, GCC 14 | -0.3 to +0.6% | -0.8 to +0.9% | 0.9% |
+| Neoverse N2, GCC 13 | -0.2 to +0.3% | -0.3 to +0.5% | 0.7% |
+| Neoverse N2, GCC 14 | -0.4 to +0.3% | -0.3 to +0.2% | 0.3% |
+
+On Linux, `solve_case` compiles to the same instructions with and without the shared formulas (GCC 13 and 14, x86-64 and ARM64, all the flags above).
+
+On the M1 Pro, the moved source is within 1% of the previous one, and the version with the shared formulas within about 1% of the moved source, as are second copies of both. The exception is `excali_solve` with `-O3`: its own code is unchanged, but its readings over 9 rounds scatter by a few percent; over 40 rounds (before 90 degrees) it is within 0.3%.
