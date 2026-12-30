@@ -9,8 +9,8 @@
 !   d(yh) = b/T_C*((1.5*t-H)*dR/R+H*d(ln A)-dt/R**1.5), H = q*h, h = b/sqrt2-yh*C*F_C,
 ! so dy = R*d(yh)+yh*dR has the coefficient q*yh*F_C/T_C on dR (yh+b*C = 1).
 ! G is the time, not the difference yh*F+b/sqrt2; fast hyperbolas have G_C, F_C and
-! h = b*E-C*G_C, E = 1/sqrt2-C*F, in forms of their own: the differences above lose all
-! figures on long-way hyperbolas at large C.
+! h = b*E-C*G_C, E = 1/sqrt2-C*F, in forms of their own: the differences above lose
+! figures in proportion to C on long-way hyperbolas.
 ! T_C = 0 at a minimum time, where the derivatives are infinite: status 1 gives NaN, as do
 ! failed cases. jac is finite only for status 0.
 
