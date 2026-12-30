@@ -1474,3 +1474,22 @@ Renamed here (earlier entries keep the old names): `excali_stages.inc` is
 `excali_rectangle.inc`, `excali_tables.inc` is `excali_rectangle_tables.inc`,
 `gen_tables.py` is `gen_rectangle_tables.py`, `staged_block` is `rectangle_block`,
 `fast_coordinate` and `fast_accept` are `rect_coordinate` and `rect_accept`.
+
+## Early infeasible status on the main path (2026-12-29)
+
+The main path already forms `s4 = 1-(t_min/t)^(1/3)` from `st_min`. It now returns
+status 5 itself when `s4 < -1e-5` (time about 0.003% or more below the tabulated
+minimum) instead of passing the case to the fallback. Near-collinear geometry
+(`sin(theta) < 1e-13`) still goes to the fallback, which decides its status.
+
+- **Margin.** `st_min` against the minimum of `T` evaluated in quad precision, over
+  322 revolution counts from 1 to 2e9, 8,129 values of `k` from 0.01 to 1 and both
+  ways: the error in `(t_min/m)^(1/3)` lies in [-2.41e-6, +2.33e-6] (7.2e-6 in time).
+  The threshold is 4 times that.
+- **Accuracy and statuses:** unchanged on the quad-reference sets and 4.4 million
+  random cases, batch and single. 2,000,000 rotated geometries at
+  `t_min*(1-10^-k)`, k = 1 to 9: statuses and half flags identical, batch and single.
+- **Time** (M1 Pro, ns per case, before -> after): requests 0.1% and 1% below the
+  minimum, single 90 -> 35, batch 85 -> 37; multi-revolution batch with half the
+  times cut a thousandfold, single 126 -> 110, batch 77 -> 61. Feasible sets are within noise.
+  Times within 0.003% of the minimum cost what they did.

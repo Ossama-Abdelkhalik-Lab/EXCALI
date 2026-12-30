@@ -1,5 +1,5 @@
 ! solve_block's formulas for one case, straight-line (solve_block documents them).
-! status 0: solved; -9: left to excali_one's stages.
+! status 0: solved; 5: clearly below the minimum time; -9: left to excali_one's stages.
 pure subroutine solve_case(r1,r2,tof,dir,v1,v2,st,hf,nr,br)
 real(dp),intent(in)::r1(3),r2(3),tof
 integer,intent(in)::dir,nr,br
@@ -114,7 +114,14 @@ else
   enddo
   vs=(wk(1)*r4(1)+wk(2)*r4(2))+(wk(3)*r4(3)+wk(4)*r4(4))
   r=cm*r;s4=1-r
-  if(.not.s4>st_qs0**4*1.0001_dp)return
+  if(.not.s4>st_qs0**4*1.0001_dp)then
+   ! Clearly infeasible: status 5 here (near-collinear: geometry decides).
+   if(s4<s4_none.and.cc>1e-26_dp*nn**2)then
+    st=5;if(cc<1e-8_dp*nn**2)hf=1
+    v1=ieee_value(0._dp,ieee_quiet_nan);v2=v1
+   endif
+   return
+  endif
   sig=sqrt(s4);z=(sqrt(sig)-st_qs0)*((st_nsig-1)/(1-st_qs0));w=w*(st_nk-1)
   k=min(max(int(w)-1,0),st_nk-4);j=min(max(int(z)-1,0),st_nsig-4);h=merge(1,3,b>0)+merge(1,0,br>0)
   call cubic_weights(real(w-k,real32),wk);call cubic_weights(real(z-j,real32),wt)

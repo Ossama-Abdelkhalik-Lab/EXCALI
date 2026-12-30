@@ -75,6 +75,10 @@ module excali_solver
    ! solve_block, solve_case: the rectangle's half-width and the largest accepted
    ! root distance from its centre, over the distance to the next singularity.
    real(dp),parameter :: rect_width=.5_dp**9,max_offset=8e-4_dp
+   ! solve_block, solve_case: s4 = 1-(t_min/t)**(1/3), t_min from st_min, below
+   ! this is infeasible (status 5): t is 0.003% or more below the table's t_min,
+   ! whose own error is at most 2.5e-6 in s4 (7.5e-6 in time).
+   real(dp),parameter :: s4_none=-1e-5_dp
    ! Transfer frame normalized by the larger radius (see geometry).
    type :: frame
       real(dp) :: scale,rn1,rn2,e1(3),e2(3),t1v(3),t2v(3),cs,ss,s1,s2,p,q,a,b,y0,yend,ypi,t
@@ -135,7 +139,7 @@ contains
    if(present(branch))br=branch
    if(abs(br)==1)then
       call solve_case(r1,r2,tof,direction,v1,v2,status,half,m,br)
-      if(status==0)return
+      if(status==0.or.status==5)return
    endif
    call rectangle_case(r1,r2,tof,direction,v1,v2,status,half,m,br,plane_normal)
    end subroutine excali_one
@@ -564,7 +568,7 @@ contains
       call solve_block(nc,r1(1,i0),r2(1,i0),tof(i0),direction(i0),v1(1,i0),v2(1,i0),status(i0),half(i0),nrev(i0),branch(i0))
       m=0
       do j=i0,i0+nc-1
-         if(status(j)==0)cycle
+         if(status(j)==0.or.status(j)==5)cycle
          m=m+1;ix(m)=j
          p1(:,m)=r1(:,j);p2(:,m)=r2(:,j);tg(m)=tof(j);dg(m)=direction(j);mg(m)=nrev(j);bg(m)=branch(j)
       enddo

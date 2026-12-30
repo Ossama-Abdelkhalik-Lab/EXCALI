@@ -16,8 +16,9 @@
 !    truncation below 1e-17 of that distance. T is never evaluated at the
 !    root, where f is infinite.
 ! 5. Velocities, each component in its form without cancellation.
-! st: 0 solved; -9 left to rectangle_block (k < st_qk0**2 on the high side, near
-! the fold sigma < st_qs0**2, infeasible, collinear, extreme units, invalid
+! st: 0 solved; 5 clearly below the minimum time (s4 < s4_none, NaN velocities);
+! -9 left to rectangle_block (k < st_qk0**2 on the high side, near the fold
+! sigma < st_qs0**2 or just below it, collinear, extreme units, invalid
 ! input, or a root farther than max_offset from the centre, which is 0.41 of
 ! the rectangle's half-width, so an accepted root always lies inside it).
 !
@@ -294,6 +295,7 @@ do l=1,nm
 enddo
 k=0                                                        ! keep the feasible cases off the fold
 do l=1,nm
+ i=im(l);st(i)=merge(5,-9,x1a(l)<s4_none.and.cc(i)>1e-26_dp*nn(i)**2)
  j=k+1;im(j)=im(l);pm(j)=pm(l);mu(j)=mu(l);mbn(j)=mbn(l);mbr(j)=mbr(l);k1(j)=k1(l);kc(j)=kc(l);tc(j)=tc(l);x1a(j)=x1a(l);mcm(j)=mcm(l);mvs(j)=mvs(l)
  k=k+merge(1,0,x1a(l)>st_qs0**4*1.0001_dp)
 enddo
@@ -422,5 +424,10 @@ enddo
 do i=1,n
  v1(1,i)=p1(i)*r1(1,i)+ga1(i);v1(2,i)=p1(i)*r1(2,i)+ga2(i);v1(3,i)=p1(i)*r1(3,i)+ga3(i)
  v2(1,i)=p2(i)*r2(1,i)+gb1(i);v2(2,i)=p2(i)*r2(2,i)+gb2(i);v2(3,i)=p2(i)*r2(3,i)+gb3(i)
+enddo
+do i=1,n
+ if(st(i)==5)then
+  v1(:,i)=ieee_value(0._dp,ieee_quiet_nan);v2(:,i)=v1(:,i)
+ endif
 enddo
 end subroutine
