@@ -563,6 +563,7 @@ contains
    integer :: i0
    logical :: team
    !$ integer :: p,chunk
+   !$ real(dp) :: gain
    s=1
    if(present(rtmu))s=rtmu
    ! Blocks run in parallel under OpenMP, dynamically scheduled (case costs
@@ -570,7 +571,8 @@ contains
    ! 80 us (system and thread count; region_cost measures it). p threads save
    ! all but the busiest one's cases, max(n/p, nb) of them. 15 ns a case is a
    ! low figure that matches the measured break-even sizes, region_cost's
-   ! empty regions costing about half a real one (docs/VALIDATION.md).
+   ! empty regions costing about half a real one (docs/VALIDATION.md). A saving
+   ! above 25 us always takes the team: some systems measure far too high a cost.
    if(n==1)then
       ! One case: the straight-line path (no block arrays), about 20% faster.
       call excali_one(r1(:,1),r2(:,1),tof(1)*s,direction(1),v1(:,1),v2(:,1),status(1),half(1),nrev(1),branch(1))
@@ -582,7 +584,8 @@ contains
    !$ if(n>2*nb)then
    !$    if(omp_get_max_threads()>1.and..not.omp_in_parallel())then
    !$       p=max(1,min(omp_get_max_threads(),omp_get_num_procs()))
-   !$       team=(n-max(n/p,nb))*15e-9_dp>region_cost(omp_get_max_threads())
+   !$       gain=(n-max(n/p,nb))*15e-9_dp;team=gain>25e-6_dp
+   !$       if(.not.team)team=gain>region_cost(omp_get_max_threads())
    !$       chunk=max(1,min(8,n/(16*nb*p)))         ! blocks a thread takes at a time
    !$    endif
    !$ endif

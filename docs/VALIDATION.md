@@ -1541,16 +1541,31 @@ Interleaved best of 5 against the previous version, two rounds, M1 Pro, GNU Fort
 | mixed (`user24`) | 117 -> 108 | 159 -> 124 | 89 -> 81 | 65 -> 55 | 64 -> 54 |
 | `zero_rev` | 113 -> 100 | 163 -> 112 | 76 -> 68 | 59 -> 48 | 59 -> 50 |
 
+**Open: Linux.** In a Linux arm64 container on the same Mac, batches on one thread are slower with this version, with GCC 14, 15 and 16 alike: 92-100 -> 107-112 ns (`t_high`), 101-111 -> 109-120 (`t_low`), 130-145 -> 166-168 (`t_multi`). Single solves are 0-10% faster for zero revolutions and `excali_solve` 13-33% faster, as on macOS. Both versions' batches take 2 to 3 times as long there as on macOS, and compiling without vector instructions makes them faster (81 against 116 ns). A few loops cause it (geometry, tests, table lookup, velocities); the same machine code runs at full speed on macOS, and in the container when it is called on its own. The cause is not known, and native Linux has not been measured.
+
 Accuracy against quad-precision solutions on 14 sets (633,000 cases) and statuses on 17 sets and 4.4 million random cases, batch and single: every status and half flag identical, medians within 1.5% and 99th percentiles within 5% on the sets of 2,000 cases or more. The largest `zero_rev` batch error went from 872 to 1325 units of 2^-52: the exact answer to that case moves by 3326 units when every input changes by one unit in the last place.
 
 ## OpenMP team only where it pays (2026-12-29)
 
-`excali_batch` entered a region for every batch above 128 cases. On macOS a region of the whole team costs 22 to 76 us, so batches of 129 to about 1,500 cases ran slower than on one thread, up to 10 times at 129. A call now takes the whole team only if (n - max(n/p, 64)) x 15 ns exceeds the measured region cost, and otherwise runs a plain loop (also inside an outer parallel region). The team size is never changed. The cost is the second smallest of 19 empty regions, measured once per team size: the first regions of new threads can take 100 times as long as later ones.
+`excali_batch` entered a parallel region for every batch above 128 cases. On macOS a region of the whole team costs 22 to 76 us, so batches of 129 to about 1,500 cases ran slower than on one thread, up to 10 times at 129. A call now estimates the saving as (n - max(n/p, 64)) x 15 ns for p threads. It takes the whole team if that exceeds 25 us or the measured cost of a region, and runs a plain loop otherwise (also inside an outer parallel region). The team size is never changed. The cost is the second smallest of 19 empty regions, measured once per team size and only when a call needs it: the first regions of new threads can take 100 times as long as later ones.
 
-Apple M, 6P+2E, ns per case, 8 threads, t_high, back-to-back calls (before / now; one thread is 45): N = 129: 453 / 52; 300: 220 / 46; 1000: 76 / 44; 3000: 31 / 29; 100000: 8.8 / 8.1. Over t_high, t_low and t_multi at N = 129 to 100000 with 1 to 8 threads, the time is at most 1.31 times the better of one thread and the previous code, except three cells (1.33, 1.59 and 2.24, t_multi at N = 1500 and 3000) that stayed on one thread. Calls 2 ms apart (t_high, 6 and 8 threads): at most 1.57.
+Apple M1 Pro (6P+2E), ns per case, 8 threads, back-to-back calls, best of several bursts. "Before" is the previous version; the current one also has the faster batch code above.
 
-Linux arm64 (Docker on the same machine): at 2 to 6 threads the time matches the previous code from 300 cases; at 129 to 200 cases it can stay on one thread where the team would be up to 2.2 times as fast. **Open:** with 8 threads on the 8 virtual CPUs the measured region cost was 130 to 220 us, so batches up to 10000 stayed on one thread where the previous code was up to 6 times as fast in back-to-back calls (calls 2 ms apart: the previous code was slower than one thread up to about 1000 cases). Not checked on native Linux or x86-64.
+| Cases in the call | one thread | before | now | before, multi-rev | now, multi-rev |
+|---:|---:|---:|---:|---:|---:|
+| 129 | 45 | 451 | 45 | 398 | 79 |
+| 300 | 44 | 215 | 41 | 228 | 74 |
+| 1,000 | 45 | 79 | 39 | 84 | 72 |
+| 3,000 | 44 | 31 | 33 | 39 | 34 |
+| 10,000 | 44 | 15 | 14 | 21 | 23 |
+| 100,000 | 44 | 9.1 | 7.2 | 13.9 | 13.0 |
 
-The first call above 128 cases also pays the measurement: about 1.4 ms against 0.25 ms on macOS, 0.6 to 5 ms against 0.6 ms in the Linux container. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
+"One thread" is the previous version on `t_high` (zero revolutions, after 90 degrees of v); it takes 74 to 78 ns on `t_multi`, the multi-revolution set.
 
-Blocks are now taken in chunks of up to 8 (n / (1024 p) of them), about 6% faster at N = 100000 on macOS.
+Over `t_high` and `t_multi`, 129 to 100,000 cases and 2 to 8 threads, the time is at most 1.15 times the better of one thread and the previous version.
+
+Linux arm64 (Docker on the same Mac, GCC 16.2), previous version -> now, ns per case: 4 threads, 300 cases or more: within 9% on `t_high`, up to 20% slower on `t_multi`. At 129 to 200 cases the call can stay on one thread where the team would be up to 2.4 times as fast. With 8 threads on the 8 virtual CPUs the measured cost of a region varies, and some sizes up to 1,500 cases stay on one thread (up to 1.9 times slower). Not measured on native Linux.
+
+The first call above 128 cases that needs the measurement takes about 1.3 to 1.7 ms on macOS, against 0.25 ms before. Threaded results are bit-identical to one thread, including changes of team size between calls and calls from an outer parallel region.
+
+Blocks are taken in chunks of up to 8 (n / (1024 p) of them), about 6% faster at 100,000 cases on macOS.
