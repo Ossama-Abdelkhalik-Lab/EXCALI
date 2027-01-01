@@ -1,4 +1,4 @@
-! Adapters only: the imported EXCALI v1 source (original/excali_v1.F90) is
+! Adapters only: the imported EXCALI v1 source (excali_v1.F90) is
 ! unchanged apart from its module name in the generated build copies.
 ! Its excali_solve takes one direction vector per problem (only the sign of
 ! (r1 x r2).H is used), so cases are passed as given, without rotation.
@@ -37,7 +37,7 @@ contains
          status=-2;half=-1;return
       endif
       if(hn<1e-4_dp)half=1
-      status=-6                     ! the original kernel solves zero-revolution ellipses only
+      status=-6                     ! the v1 kernel solves zero-revolution ellipses only
       if(m/=0)return
       h=h*d;status=0
    end subroutine

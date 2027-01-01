@@ -11,7 +11,7 @@ import threading
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 import excali  # noqa: E402
 
 MU = 398600.4418

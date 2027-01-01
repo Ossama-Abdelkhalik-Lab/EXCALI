@@ -25,7 +25,7 @@ jobs:
           fi
           echo "FC=$fc" >> "$GITHUB_ENV"; "$fc" --version | head -1; uname -m
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEXCALI_OPENMP=${{ matrix.openmp }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEXCALI_OPENMP=${{ matrix.openmp }} -DEXCALI_BUILD_PREVIOUS=ON
       - name: Build
         run: cmake --build build -j
       - name: Test

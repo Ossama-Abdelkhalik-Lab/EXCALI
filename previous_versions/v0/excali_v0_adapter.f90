@@ -1,4 +1,4 @@
-! Adapters only: the imported EXCALI v0 kernel (original/excali_v0.F90, built
+! Adapters only: the imported EXCALI v0 kernel (excali_v0.F90, built
 ! with -DEXCALI_V0_STANDALONE) is unchanged apart from its names. Same input
 ! checks and statuses as excali_v1_adapter. v0 solves zero-revolution
 ! elliptic transfers only and returns NaN where it cannot solve (hyperbolic

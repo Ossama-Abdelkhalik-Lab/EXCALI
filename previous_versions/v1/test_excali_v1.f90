@@ -19,7 +19,7 @@ program test_excali_v1
          a=norm2(r1(:,i));th=t(i)/a**1.5_dp
          w1=v/sqrt(a);w2=(-sin(th)*u+cos(th)*v)/sqrt(a)
          err=max(norm2(v1(:,i)-w1),norm2(v2(:,i)-w2))
-         if(s(i)/=0.or..not.ieee_is_finite(err).or.err>1e-10_dp)error stop 'original circular truth'
+         if(s(i)/=0.or..not.ieee_is_finite(err).or.err>1e-10_dp)error stop 'v1 circular truth'
          call excali_v1_one(k==1,r1(:,i),r2(:,i),t(i),d(i),0,-1,w1,w2,st,hf)
          err=max(norm2(v1(:,i)-w1),norm2(v2(:,i)-w2))
          if(st/=0.or..not.ieee_is_finite(err).or.err>1e-10_dp)error stop 'scalar/batch agreement'
@@ -29,5 +29,5 @@ program test_excali_v1
       call excali_v1_one(k==1,r1(:,1),r2(:,1),t(1)*0.001_dp,d(1),0,-1,w1,w2,st,hf)
       if(st>=0)error stop 'unsupported hyperbola'
    enddo
-   print *, 'PASS: original kernels, 517 rotated circular truths, both directions, scalar/batch, rejected regimes'
+   print *, 'PASS: EXCALI v1 kernels, 517 rotated circular truths, both directions, scalar/batch, rejected regimes'
 end program
