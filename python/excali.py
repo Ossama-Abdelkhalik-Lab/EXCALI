@@ -1,3 +1,5 @@
+# Copyright (C) 2026-2027 the ExCALI authors
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Python interface to ExCALI through its C library (include/excali.h).
 
 ctypes and NumPy only. Arrays of 3-vectors are (n, 3) C-contiguous float64,

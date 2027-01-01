@@ -18,6 +18,7 @@ The solver is a **new implementation of ExCALI v1's thin-rectangle ratio**. It t
 | `docs/VALIDATION.md` | accuracy, speed and limits |
 | `docs/HISTORY.md` | dated record of every change and its measurements |
 | `previous_versions/` | ExCALI v0 and v1, not needed to use ExCALI |
+| `LICENSE` | GNU GPL, version 3 (used as version 3 or later) |
 
 ## Build and test
 
@@ -171,6 +172,12 @@ The rule is exact through cubic `g'`. The truncation error of the root grows wit
 **Special inputs** (`special_case`). Lengths far from 1 are scaled by a power of four, which is exact. Endpoints exactly 180 degrees apart take their plane from `plane_normal` and then the same method, with `A = b = 0`.
 
 **Velocities** come from radial and transverse components written without cancellation, or from Lagrange `f, g` where those are better conditioned (near the parabola and near the shortest short-way times).
+
+## License
+
+Copyright (C) 2026-2027 the ExCALI authors. ExCALI is free software under the GNU General Public License, version 3 or (at your option) any later version, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
+
+The supplied files in `previous_versions/` are not covered: `v0/excali_v0.F90` and `v1/excali_v1.F90`, `README.md` and `CHANGES.txt`. They came without a license.
 
 ## Development
 

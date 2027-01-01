@@ -1797,3 +1797,9 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 | one batch, default threads | 45.1-45.8 | 8.4-8.7 |
 
 **Tests.** CTest 6/6 with and without OpenMP (4/4 in the default build, without the previous versions) and pytest 12/12.
+
+## Name and license (2027-01-01)
+
+- **Name:** ExCALI in all text, including older entries of this file. File, module and routine names stay lower case (`excali_solver`), and build settings upper case (`EXCALI_OPENMP`).
+- **License:** GNU GPL, version 3 or later, as ivLam. The supplied v0 and v1 files are not covered.
+- **Code:** only comments and message texts change.
