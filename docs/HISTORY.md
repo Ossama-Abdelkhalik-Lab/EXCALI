@@ -1800,6 +1800,6 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 
 ## Name and license (2027-01-01)
 
-- **Name:** ExCALI in all text, including older entries of this file. File, module and routine names stay lower case (`excali_solver`), and build settings upper case (`EXCALI_OPENMP`).
+- **Name:** ExCALI in all text, including older entries of this file. The GitHub repository is renamed too; the old address redirects. File, module and routine names stay lower case (`excali_solver`), and build settings upper case (`EXCALI_OPENMP`).
 - **License:** GNU GPL, version 3 or later, as ivLam. The supplied v0 and v1 files are not covered.
 - **Code:** only comments and message texts change.
