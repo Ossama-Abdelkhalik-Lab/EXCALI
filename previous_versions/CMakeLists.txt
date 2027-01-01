@@ -1,4 +1,4 @@
-# EXCALI v0 and v1, kept as supplied. Not part of the current solver.
+# ExCALI v0 and v1, kept as supplied. Not part of the current solver.
 # v1: build copies of the one source, serial and vectorized (-DEXCALI_VECTOR),
 # that differ from it only in the module name, so both fit in one program.
 foreach(pair ser vect)

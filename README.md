@@ -1,8 +1,8 @@
-# EXCALI
+# ExCALI
 
-**EX**act **C**auchy-**A**nalytic **L**ambert **I**ntegration. A Fortran Lambert solver using the zero-height limit of a thin rectangular contour integral (one real-axis quadrature per solve), with elliptic, parabolic, hyperbolic and multiple-revolution coverage. The previous versions, EXCALI v0 and v1, are kept in [`previous_versions/`](previous_versions/README.md).
+**Ex**act **C**auchy-**A**nalytic **L**ambert **I**ntegration. A Fortran Lambert solver using the zero-height limit of a thin rectangular contour integral (one real-axis quadrature per solve), with elliptic, parabolic, hyperbolic and multiple-revolution coverage. The previous versions, ExCALI v0 and v1, are kept in [`previous_versions/`](previous_versions/README.md).
 
-The solver is a **new implementation of EXCALI v1's thin-rectangle ratio**. It takes the rectangle's zero-height limit, which needs only real arithmetic, and adds stable conic coordinates. Compiled-in starter tables (like EXCALI v1's guess table, but covering ellipses, hyperbolas and multiple revolutions) put almost every root close enough that one small rectangle is final, with no Newton polish. Every case takes this one method (below). Two kinds need a step before it: near a minimum time a first rectangle finds the minimum, and transfers that end almost where they started have a closed-form starter that a wider rectangle refines. There is no starter search, bracketing or open-ended iteration. It does not call the confluent contour solver, ivLam, Izzo or Gooding. On the comparison repository's mixed benchmark (`benchmark_mixed`, Apple M1 Pro, 2026-12-22), single solves take 0.53 times ivLam's time per transfer overall (0.34–0.63 per class; 1.11 on infeasible revolution counts), with a lower maximum error than ivLam in every class. Timings depend on the platform: on a Linux x86-64 runner the per-class ratios have differed; see the [validation](docs/VALIDATION.md) record. It is portable standard Fortran; CI covers Linux x86-64, Linux ARM64 and macOS.
+The solver is a **new implementation of ExCALI v1's thin-rectangle ratio**. It takes the rectangle's zero-height limit, which needs only real arithmetic, and adds stable conic coordinates. Compiled-in starter tables (like ExCALI v1's guess table, but covering ellipses, hyperbolas and multiple revolutions) put almost every root close enough that one small rectangle is final, with no Newton polish. Every case takes this one method (below). Two kinds need a step before it: near a minimum time a first rectangle finds the minimum, and transfers that end almost where they started have a closed-form starter that a wider rectangle refines. There is no starter search, bracketing or open-ended iteration. It does not call the confluent contour solver, ivLam, Izzo or Gooding. On the comparison repository's mixed benchmark (`benchmark_mixed`, Apple M1 Pro, 2026-12-22), single solves take 0.53 times ivLam's time per transfer overall (0.34–0.63 per class; 1.11 on infeasible revolution counts), with a lower maximum error than ivLam in every class. Timings depend on the platform: on a Linux x86-64 runner the per-class ratios have differed; see the [validation](docs/VALIDATION.md) record. It is portable standard Fortran; CI covers Linux x86-64, Linux ARM64 and macOS.
 
 ## Files
 
@@ -17,7 +17,8 @@ The solver is a **new implementation of EXCALI v1's thin-rectangle ratio**. It t
 | `docs/METHOD.md` | equations, tables and error bound |
 | `docs/VALIDATION.md` | accuracy, speed and limits |
 | `docs/HISTORY.md` | dated record of every change and its measurements |
-| `previous_versions/` | EXCALI v0 and v1, not needed to use EXCALI |
+| `previous_versions/` | ExCALI v0 and v1, not needed to use ExCALI |
+| `LICENSE` | GNU GPL, version 3 (used as version 3 or later) |
 
 ## Build and test
 
@@ -41,7 +42,7 @@ target_link_libraries(my_program PRIVATE excali)
 |---|---|---|
 | `EXCALI_OPENMP` | `ON` | `excali_batch` shares its blocks between threads, above 128 cases and where that saves time |
 | `EXCALI_BUILD_TESTS` | `ON`, or `OFF` inside another project | tests and example |
-| `EXCALI_BUILD_PREVIOUS` | `OFF` | EXCALI v0 and v1, with their tests |
+| `EXCALI_BUILD_PREVIOUS` | `OFF` | ExCALI v0 and v1, with their tests |
 | `EXCALI_EXTRA_FLAGS` | empty | Fortran flags appended after the libraries' own |
 
 - **Flags.** The libraries build with `-O3 -ffree-line-length-none -fno-fast-math -fno-trapping-math -finline-limit=2000`. The last two keep IEEE results and make single solves up to 5% and batches up to 7% faster.
@@ -130,7 +131,7 @@ v1, v2, status, half = excali.batch(R1, R2, TOF, mu=398600.4418, direction=1, nr
 
 [docs/METHOD.md](docs/METHOD.md) derives the equations and the error bound; this section is a summary.
 
-EXCALI v1 uses a lookup-table guess in universal anomaly, the upper half of a thin rectangle with Gauss–Legendre nodes, and a Newton correction. It is restricted to zero-revolution elliptic transfers.
+ExCALI v1 uses a lookup-table guess in universal anomaly, the upper half of a thin rectangle with Gauss–Legendre nodes, and a Newton correction. It is restricted to zero-revolution elliptic transfers.
 
 The current solver keeps the thin rectangle but evaluates its height-to-zero limit. On a real interval `[c-L, c+L]`, with `f = 1/(T-t)` and Gauss–Legendre nodes `x_i` and weights `w_i`,
 
@@ -171,6 +172,12 @@ The rule is exact through cubic `g'`. The truncation error of the root grows wit
 **Special inputs** (`special_case`). Lengths far from 1 are scaled by a power of four, which is exact. Endpoints exactly 180 degrees apart take their plane from `plane_normal` and then the same method, with `A = b = 0`.
 
 **Velocities** come from radial and transverse components written without cancellation, or from Lagrange `f, g` where those are better conditioned (near the parabola and near the shortest short-way times).
+
+## License
+
+Copyright (C) 2026-2027 the ExCALI authors. ExCALI is free software under the GNU General Public License, version 3 or (at your option) any later version, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
+
+The supplied files in `previous_versions/` are not covered: `v0/excali_v0.F90` and `v1/excali_v1.F90`, `README.md` and `CHANGES.txt`. They came without a license.
 
 ## Development
 

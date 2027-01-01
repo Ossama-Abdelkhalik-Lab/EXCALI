@@ -30,5 +30,5 @@ program test_excali_v0
       call excali_v0_one(r1(:,1),r2(:,1),t(1)*0.001_dp,d(1),0,-1,w1,w2,st,hf)
       if(st>=0)error stop 'unsupported hyperbola'
    enddo
-   print *, 'PASS: EXCALI v0, 517 rotated circular truths, both directions, scalar/batch, rejected regimes'
+   print *, 'PASS: ExCALI v0, 517 rotated circular truths, both directions, scalar/batch, rejected regimes'
 end program

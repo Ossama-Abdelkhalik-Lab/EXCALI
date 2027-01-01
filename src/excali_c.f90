@@ -1,4 +1,6 @@
-! C interface to EXCALI (bind(C)). Arrays of 3-vectors are column-major
+! Copyright (C) 2026-2027 the ExCALI authors
+! SPDX-License-Identifier: GPL-3.0-or-later
+! C interface to ExCALI (bind(C)). Arrays of 3-vectors are column-major
 ! (3,n): the same bytes as a C array double[n][3] or a C-contiguous NumPy
 ! array of shape (n,3), so no copy is made in either direction. Integer
 ! arguments are C int. Every routine writes all outputs; check status first

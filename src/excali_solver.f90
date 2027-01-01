@@ -1,5 +1,7 @@
-! EXCALI (EXact Cauchy-Analytic Lambert Integration): Lambert's problem for every conic and
-! revolution count, from the zero-height limit of EXCALI v1's thin-rectangle ratio.
+! Copyright (C) 2026-2027 the ExCALI authors
+! SPDX-License-Identifier: GPL-3.0-or-later
+! ExCALI (Exact Cauchy-Analytic Lambert Integration): Lambert's problem for every conic and
+! revolution count, from the zero-height limit of ExCALI v1's thin-rectangle ratio.
 ! docs/METHOD.md derives the equations.
 !
 ! The method is the same for one case (section 2) and for a block of cases (section 6).

@@ -1,4 +1,4 @@
-"""Generate every table of EXCALI (src/excali_starters.inc).
+"""Generate every table of ExCALI (src/excali_starters.inc).
 
 usage: python3 tools/gen_starters.py [OUT]     (numpy, mpmath)
 

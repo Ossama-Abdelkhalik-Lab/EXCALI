@@ -1,6 +1,6 @@
-# Previous versions of EXCALI
+# Previous versions of ExCALI
 
-EXCALI v0 and v1, kept to compare the current solver with. You don't need this folder to use EXCALI. Both solve zero-revolution ellipses only.
+ExCALI v0 and v1, kept to compare the current solver with. You don't need this folder to use ExCALI. Both solve zero-revolution ellipses only.
 
 | Folder | Solver |
 |---|---|
@@ -16,4 +16,4 @@ Build them with `-DEXCALI_BUILD_PREVIOUS=ON` in the main build. The libraries ar
 - **v1:** call `excali_v1_initialize()` once, serially, then `excali_v1_one` or `excali_v1_batch`. The first argument selects the vectorized build.
 - **v0:** call `excali_v0_initialize()` once, serially, then `excali_v0_one` or `excali_v0_batch`. Without it v0 fills its cache on the first solve, which races between threads. Where v0 returns NaN (hyperbolic times, degenerate planes), the adapter returns status -4.
 
-**Source of the files.** v1 is from `Exact_v2.2` (`excali.F90`); the version used from 2026-11-28 to 2026-12-31, with 10 points on every rectangle, is in commit `0488cef`. Two files from 2026-10-22 came before it. The v0 and v1 files came without a license declaration, and this repository adds none to them.
+**Source of the files.** v1 is from `Exact_v2.2` (`excali.F90`); the version used from 2026-11-28 to 2026-12-31, with 10 points on every rectangle, is in commit `0488cef`. Two files from 2026-10-22 came before it. The supplied files came without a license declaration, and ExCALI's license does not cover them.
