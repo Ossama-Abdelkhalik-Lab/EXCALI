@@ -49,18 +49,32 @@ Median error about 5e-16 for every ordinary kind of transfer, against 90-digit s
 
 ## Native Linux
 
-Batches of 1,000 cases, `-O3`, ns per case, for the version of 2026-12-29.
+Against ivLam on 20 GitHub machines (2027-01-01), in ns per case. Both solvers use the same flags (`-O3 -fno-fast-math`), on the same random cases: ellipses, hyperbolas, fast hyperbolas and 1 to 10 revolutions, in equal parts. Batches have 1,000 cases, on one thread. ivLam has no vectorized batch: its batch routines loop over the single solve.
 
-| Processor | GCC | after 90 degrees | before 90, with hyperbolas | multiple revolutions |
-|---|---|---:|---:|---:|
-| AMD EPYC 7763 | 13.4 | 82 | 90 | 121 |
-| AMD EPYC 7763, AVX2 | 13.4 | 52 | 55 | 84 |
-| Intel Xeon 6975P-C | 13.4 | 58 | 62 | 85 |
-| Intel Xeon 6975P-C, AVX2 | 13.4 | 42 | 44 | 67 |
-| Neoverse N2 | 13.3 | 99 | 108 | 138 |
-| Neoverse V3 | 13.3 | 71 | 76 | 98 |
+| Processor | GCC | ExCALI single | ivLam single | ExCALI batch | ExCALI batch, AVX2 |
+|---|---|---:|---:|---:|---:|
+| AMD EPYC 7763 | 13.3 | 200 | 291 | 102 | 68 |
+| AMD EPYC 9V74 | 13.3 | 165 | 248 | 86 | 56 |
+| AMD EPYC 9V74 | 14.4 | 197 | 284 | 99 | 67 |
+| AMD EPYC 9V45 | 14.2 | 122 | 194 | 66 | 44 |
+| AMD EPYC 9V45 | 16.2 | 132 | 204 | 69 | 47 |
+| Intel Xeon 6975P-C | 14.4 | 130 | 206 | 73 | 57 |
+| Intel Xeon 8573C | 16.2 | 175 | 274 | 95 | 76 |
+| Intel Xeon 8370C | 16.2 | 180 | 270 | 103 | 77 |
+| Neoverse N2 (ARM) | 13.3 | 155 | 226 | 120 | - |
+| Neoverse N2 (ARM) | 14.2 | 150 | 229 | 124 | - |
+| Neoverse N2 (ARM) | 16.2 | 142 | 225 | 120 | - |
 
-A current comparison with ivLam on native Linux has not been made.
+ExCALI's time divided by ivLam's, lowest to highest over all machines and kinds of transfer:
+
+| | x86-64 | x86-64, AVX2 for both | ARM |
+|---|---:|---:|---:|
+| single solves | 0.60-0.72 | 0.58-0.69 | 0.60-0.76 |
+| batches of 10 | 0.35-0.53 | 0.27-0.47 | 0.55-0.63 |
+| batches of 1,000 | 0.30-0.38 | 0.18-0.30 | 0.50-0.55 |
+| 100,000 cases on both processors of the machine | 0.37-0.46 | 0.22-0.35 | 0.48-0.54 |
+| single solves with derivatives | 0.69-0.76 | 0.68-0.79 | 0.69-0.72 |
+| batches of 1,000 with derivatives | 0.45-0.50 | 0.38-0.48 | 0.59-0.60 |
 
 ## Limits
 

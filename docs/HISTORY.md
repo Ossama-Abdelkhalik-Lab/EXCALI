@@ -1804,3 +1804,21 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 - **License:** GNU GPL, version 3 or later, as ivLam. The supplied v0 and v1 files are not covered. The authors are named in the README and the source files.
 - **Code:** only comments and message texts change.
 - **CI:** one job per system, with and without OpenMP in each. Of 120 macOS jobs in the 60 latest runs, the 79 that got a machine all passed and the others never started, because GitHub had no Mac free. A change now asks for one Mac instead of four, and jobs that never started are retried up to three times.
+
+## Against ivLam on native Linux, and the inline flag (2027-01-01)
+
+Twenty GitHub machines: 12 x86-64 (AMD EPYC 7763, 9V45, 9V74; Intel Xeon 6975P-C, 8370C, 8573C) and 8 ARM64 (Neoverse N2), with GCC 13.3, 14.2, 14.4 and 16.2 and two processors each. [VALIDATION.md](VALIDATION.md) has the times.
+
+**Method.** The comparison repository's build of both solvers, with one program (its branch `linux-ivlam-timing`). Random transfers rotated in 3-D, 20,000 of each kind, that both solvers solve to within 1e-6 of each other: ellipses, hyperbolas at 0.3 to 0.95 of the parabolic time, fast ones at 0.01 to 0.3 of it, and 1 to 10 revolutions. Best of 54 rounds in six runs that alternate between the builds. A second copy of the same program differs by 0.2% (median), 1.9% (95th percentile) and at most 4.2%.
+
+**The flag `-finline-limit=2000`** for both solvers, change of the time of single solves, median over the kinds:
+
+| | ivLam | ExCALI | ExCALI, batches of 1,000 |
+|---|---:|---:|---:|
+| Linux, x86-64, GCC 13 to 16 | -0.7 to +0.1% | -2.1 to +3.6% | -0.9 to +0.7% |
+| Linux, ARM64, GCC 13 to 16 | -0.1 to +0.1% | -0.5 to +2.0% | -0.3 to 0.0% |
+| Apple M1 Pro, GCC 16.2 | -9.9% | 0.0% | -0.7% |
+
+It makes ivLam faster only on the Mac. There, ExCALI's single solves on the mixed set take 0.52 of ivLam's time without it and 0.58 with it. On Linux the comparison is the same either way.
+
+**AVX2** (`-march=x86-64-v3`) for both makes ExCALI's batches of 1,000 24 to 41% shorter and ExCALI's single solves 10% shorter to 1% longer. ivLam's single solves change by -5 to +1%.
