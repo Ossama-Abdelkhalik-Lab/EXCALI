@@ -1,6 +1,6 @@
 # Method
 
-How EXCALI solves Lambert's problem since 2026-12-29. The code is `src/excali_solver.f90`: `solve_case` (one case), `solve_block` (batches, the same formulas as vectorized loops), `near_minimum` and `nearly_closed`. Measured accuracy and times are in [VALIDATION.md](VALIDATION.md).
+How EXCALI solves Lambert's problem since 2026-12-29. The code is `src/excali_solver.f90`: `solve_case` (one case), `solve_block` (batches, the same formulas as vectorized loops), `near_minimum` and `nearly_closed`. Measured accuracy and times are in [VALIDATION.md](VALIDATION.md), and the dated record in [HISTORY.md](HISTORY.md).
 
 ## 1. One equation for every conic
 

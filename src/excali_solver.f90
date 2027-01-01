@@ -891,7 +891,7 @@ contains
    ! 80 us (system and thread count; region_cost measures it). p threads save
    ! all but the busiest one's cases, max(n/p, nb) of them. 15 ns a case is a
    ! low figure that matches the measured break-even sizes, region_cost's
-   ! empty regions costing about half a real one (docs/VALIDATION.md). A saving
+   ! empty regions costing about half a real one (docs/HISTORY.md). A saving
    ! above 25 us always takes the team: some systems measure far too high a cost.
    if(n==1)then
       if(present(jac))then
@@ -1018,7 +1018,7 @@ contains
    ! Change both together: section 8 has the formulas they share. The others (the
    ! sine and cosine series, F and its derivatives, G, 1/(T-t) at an end, the value
    ! at the root) are written in both, because sharing them made one of the two
-   ! slower or changed last digits (docs/VALIDATION.md, 2026-12-30).
+   ! slower or changed last digits (docs/HISTORY.md, 2026-12-30).
    ! st: 0 solved; 5 clearly below the minimum time (s4 < s4_none, NaN velocities);
    ! -9 left to excali_one (k < st_qk0**2 on the high side, near the fold
    ! sigma < st_qs0**2 or just below it, collinear, extreme units, invalid
