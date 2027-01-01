@@ -19,7 +19,7 @@ program test_excali_v0
          a=norm2(r1(:,i));th=t(i)/a**1.5_dp
          w1=v/sqrt(a);w2=(-sin(th)*u+cos(th)*v)/sqrt(a)
          err=max(norm2(v1(:,i)-w1),norm2(v2(:,i)-w2))
-         ! v0's accuracy: 2.8e-6 worst on these orbits (its README: 1% of cases above 1.4e-5).
+         ! v0's accuracy: 2.8e-6 worst on these orbits (1% of random ellipses above 1.4e-5).
          if(s(i)/=0.or..not.ieee_is_finite(err).or.err>1e-5_dp)error stop 'v0 circular truth'
          call excali_v0_one(r1(:,i),r2(:,i),t(i),d(i),0,-1,w1,w2,st,hf)
          err=max(norm2(v1(:,i)-w1),norm2(v2(:,i)-w2))

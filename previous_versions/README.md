@@ -1,19 +1,32 @@
 # Previous versions of ExCALI
 
-ExCALI v0 and v1, kept to compare the current solver with. You don't need this folder to use ExCALI. Both solve zero-revolution ellipses only.
+You don't need this folder to use ExCALI. It keeps the earlier solvers so that the current one can be compared with them. They solve elliptic transfers with less than one revolution; the current ExCALI also covers hyperbolas and multiple revolutions.
 
-| Folder | Solver |
-|---|---|
-| `v0/` | two fixed half-circle contours in the complex plane (17 and 9 points) and one complex-step Newton step; accurate to about 1e-5 (1% of cases have an error above 1.4e-5) |
-| `v1/` | starter from a lookup table, one thin contour rectangle (4 points, or 10 near `z = 0` and `4*pi^2`), one Newton step; serial and vectorized builds of one source |
+| Version | Where | How it finds the root | Typical accuracy |
+|---|---|---|---|
+| v0 | `v0/excali_v0.F90` | integrals over two half circles in the complex plane, the second around the result of the first, then one Newton step; no table | usually near rounding, but 1% of cases have an error above 1.4e-5 |
+| v1 | submodule `v1/ExCALI-V1/` | a guess from a 64 x 32 table, one thin contour rectangle around it, then one Newton step | 99.9% of cases below 3.6e-13; rare large errors |
+| v1.1 | submodule `v1/ExCALI-V1/` | as v1, with a 256 x 128 table and better rectangles near 360 degrees | 99.9% of cases below 7.6e-14 |
 
-In each folder, `excali_vN.F90` is the solver as supplied and is not edited. `excali_vN_adapter.f90` and `test_excali_vN.f90` were written here. `v1/README.md` and `v1/CHANGES.txt` came with v1: they describe its own benchmark, whose programs are not included, and call v0 `exact_v1.F90`. Their results were not reproduced here.
+v1 and v1.1 have their own repository, [ExCALI-V1](https://github.com/Ossama-Abdelkhalik-Lab/ExCALI-V1), with instructions and a benchmark. Change them there.
 
-Build them with `-DEXCALI_BUILD_PREVIOUS=ON` in the main build. The libraries are `excali_v0` and `excali_v1`. For v1 the build writes two copies that differ from the source only in the module name, so that both fit in one program.
+## Build and call them
 
-**Calling them.** The adapters check inputs, map the direction convention and return -6 for multiple revolutions. They do not repair inaccurate finite answers.
+```sh
+git submodule update --init
+cmake -B build -S . -DEXCALI_BUILD_PREVIOUS=ON
+cmake --build build && ctest --test-dir build
+```
 
-- **v1:** call `excali_v1_initialize()` once, serially, then `excali_v1_one` or `excali_v1_batch`. The first argument selects the vectorized build.
-- **v0:** call `excali_v0_initialize()` once, serially, then `excali_v0_one` or `excali_v0_batch`. Without it v0 fills its cache on the first solve, which races between threads. Where v0 returns NaN (hyperbolic times, degenerate planes), the adapter returns status -4.
+This builds two libraries, `excali_v0` and `excali_v1`. The second contains v1.1, in a serial and a vectorized build. Each has an adapter, so that both are called like the current solver, with `mu = 1`:
 
-**Source of the files.** v1 is from `Exact_v2.2` (`excali.F90`); the version used from 2026-11-28 to 2026-12-31, with 10 points on every rectangle, is in commit `0488cef`. Two files from 2026-10-22 came before it. The supplied files came without a license declaration, and ExCALI's license does not cover them.
+| Library | Call once first | One case | Many cases |
+|---|---|---|---|
+| `excali_v1` | `excali_v1_initialize()` | `excali_v1_one` | `excali_v1_batch` |
+| `excali_v0` | `excali_v0_initialize()` | `excali_v0_one` | `excali_v0_batch` |
+
+- The first argument of the v1 routines picks the build: `.true.` for vectorized, `.false.` for serial.
+- Make the first call before starting threads: it fills the tables.
+- Status -6 means more than zero revolutions, -4 that the solver found no answer (for example a hyperbola), and 0 that it returned one. The adapters don't check how accurate an answer is.
+
+The solver files are kept as received. The adapters and tests beside them were written for this repository.

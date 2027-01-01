@@ -1,0 +1,3 @@
+[submodule "previous_versions/v1/ExCALI-V1"]
+	path = previous_versions/v1/ExCALI-V1
+	url = https://github.com/Ossama-Abdelkhalik-Lab/ExCALI-V1.git

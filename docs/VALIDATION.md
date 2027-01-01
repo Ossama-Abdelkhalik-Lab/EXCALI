@@ -86,4 +86,4 @@ ExCALI's time divided by ivLam's, lowest to highest over all machines and kinds 
 
 ## Checks
 
-`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits) and the C interface. `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS, with and without OpenMP. ExCALI v0 and v1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.
+`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits) and the C interface. `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS, with and without OpenMP. ExCALI v0 and v1.1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.

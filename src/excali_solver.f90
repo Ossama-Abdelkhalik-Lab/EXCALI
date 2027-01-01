@@ -1,4 +1,4 @@
-! Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes
+! Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes, Aimar Negrete
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! ExCALI (Exact Cauchy-Analytic Lambert Integration): Lambert's problem for every conic and
 ! revolution count, from the zero-height limit of ExCALI v1's thin-rectangle ratio.

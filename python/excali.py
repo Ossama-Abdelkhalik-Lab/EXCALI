@@ -1,4 +1,4 @@
-# Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes
+# Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes, Aimar Negrete
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Python interface to ExCALI through its C library (include/excali.h).
 

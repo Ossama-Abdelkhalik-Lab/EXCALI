@@ -1,15 +1,19 @@
-# ExCALI v0 and v1, kept as supplied. Not part of the current solver.
-# v1: build copies of the one source, serial and vectorized (-DEXCALI_VECTOR),
-# that differ from it only in the module name, so both fit in one program.
+# ExCALI v0 and v1.1. Not part of the current solver.
+# v1.1 is in the ExCALI-V1 submodule. Build copies of its one source, serial and
+# vectorized (-DEXCALI_VECTOR), differ from it only in the module name, so both
+# fit in one program.
+set(v1_source "${CMAKE_CURRENT_SOURCE_DIR}/v1/ExCALI-V1/solver/excali_v1_1.F90")
+if(NOT EXISTS "${v1_source}")
+    message(FATAL_ERROR "Missing ExCALI-V1 submodule; run: git submodule update --init --recursive")
+endif()
 foreach(pair ser vect)
-    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/v1/excali_v1.F90" source)
+    file(READ "${v1_source}" source)
     if(pair STREQUAL "ser")
         set(module excali_v1_serial)
     else()
         set(module excali_v1_vector)
     endif()
-    string(REGEX REPLACE "(^|\n)module excali\n" "\\1module ${module}\n" source "${source}")
-    string(REPLACE "end module excali" "end module ${module}" source "${source}")
+    string(REPLACE "module excali_v1_1_mod" "module ${module}" source "${source}")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/excali_v1_${pair}.F90" "${source}")
 endforeach()
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/excali_v1_ser.F90" PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-slp-vectorize")
