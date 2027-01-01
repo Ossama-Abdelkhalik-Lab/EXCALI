@@ -1756,3 +1756,18 @@ Most of the slowdowns come from the compiler: with plain `-O3`, gfortran leaves 
 On Linux, `solve_case` compiles to the same instructions with and without the shared formulas (GCC 13 and 14, x86-64 and ARM64, all the flags above).
 
 On the M1 Pro, the moved source is within 1% of the previous one, and the version with the shared formulas within about 1% of the moved source, as are second copies of both. The exception is `excali_solve` with `-O3`: its own code is unchanged, but its readings over 9 rounds scatter by a few percent; over 40 rounds (before 90 degrees) it is within 0.3%.
+
+## EXCALI v1 original updated (2027-01-01)
+
+`original/excali_v1.F90` and `original/README.md` are now the later `Exact_v2.2` version: regular contour rectangles are narrower (161 of width 0.5) and use 4 points instead of 10; the end rectangles near `z = 0` and `4*pi^2` keep 10. The previous source is in commit `0488cef`. The current solver (`src/`) is unchanged.
+
+One million elliptic zero-revolution cases against quad-precision truth, one thread, Apple M1 Pro, GNU Fortran 16.2, `-O3` (the serial build also without vectorization); times are the median of three interleaved runs, in ns per case.
+
+| Build | Source | median error | 99.9% | max | pass | no solution | single calls | one batch |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| serial | previous | 2.26e-16 | 3.60e-13 | 2.09e-10 | 99.971% | 290 | 120.1 | 92.6 |
+| serial | updated | 2.26e-16 | 3.65e-13 | 2.09e-10 | 99.971% | 290 | 107.0 | 80.8 |
+| `-DEXCALI_VECTOR` | previous | 2.24e-16 | 3.60e-13 | 2.09e-10 | 99.971% | 290 | 120.6 | 99.8 |
+| `-DEXCALI_VECTOR` | updated | 2.24e-16 | 3.64e-13 | 2.09e-10 | 99.971% | 290 | 106.8 | 84.0 |
+
+Timings of EXCALI v1 before this date used the previous source. CTest passes 5/5 with OpenMP on and off.
