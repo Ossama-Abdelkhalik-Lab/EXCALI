@@ -34,7 +34,7 @@ ctest --test-dir build --output-on-failure
 This builds `excali`, the Fortran library, and `excali_c`, a shared library with the C interface. Neither needs data files or initialization. From another CMake project:
 
 ```cmake
-add_subdirectory(EXCALI)
+add_subdirectory(ExCALI)
 target_link_libraries(my_program PRIVATE excali)
 ```
 
@@ -181,4 +181,4 @@ The supplied files in `previous_versions/` are not covered: `v0/excali_v0.F90` a
 
 ## Development
 
-The repository is [Ossama-Abdelkhalik-Lab/EXCALI](https://github.com/Ossama-Abdelkhalik-Lab/EXCALI). It can be developed independently or checked out as the `solvers/excali` submodule of Lamberts-Comparison; both use the same Git history. Commit and push solver changes here first, then record the updated submodule commit in the comparison repository.
+The repository is [Ossama-Abdelkhalik-Lab/ExCALI](https://github.com/Ossama-Abdelkhalik-Lab/ExCALI). It can be developed independently or checked out as the `solvers/excali` submodule of Lamberts-Comparison; both use the same Git history. Commit and push solver changes here first, then record the updated submodule commit in the comparison repository.
