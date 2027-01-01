@@ -1,4 +1,4 @@
-/* EXCALI C interface (src/excali_c.f90). Started from gfortran -fc-prototypes,
+/* ExCALI C interface (src/excali_c.f90). Started from gfortran -fc-prototypes,
  * then edited by hand; keep the two in step.
  *
  * Arrays of 3-vectors are double[n][3] (row i = case i), the same bytes as the

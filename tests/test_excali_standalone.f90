@@ -58,7 +58,7 @@ program test_excali_standalone
    if(s/=-2)error stop 'plane required'
    call single_against_batch
    call fast_long_way
-   print *, 'PASS: EXCALI independent conic truth, branches, antipodal geometry, units and input statuses'
+   print *, 'PASS: ExCALI independent conic truth, branches, antipodal geometry, units and input statuses'
 contains
    ! excali_one and excali_batch evaluate the same formulas in separate code:
    ! random 3-D cases in every regime must agree to rounding (times the

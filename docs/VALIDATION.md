@@ -6,17 +6,17 @@ Accuracy, speed and limits of the current solver. [HISTORY.md](HISTORY.md) has t
 
 Three sets of one million random cases from [Lamberts-Comparison](https://github.com/Ossama-Abdelkhalik-Lab/Lamberts-Comparison), run on 2026-12-30. Both solvers are built with the same flags (`-O3 -fno-fast-math`) and return velocities only. A case passes if both velocity errors are at most `1e-10 + 1e-10*|v|`.
 
-| Set | Cases | EXCALI passed | ivLam passed | EXCALI max error | ivLam max error |
+| Set | Cases | ExCALI passed | ivLam passed | ExCALI max error | ivLam max error |
 |---|---|---:|---:|---:|---:|
 | easy | ellipses, no full revolution | 1,000,000 | 999,999 | 3.5e-11 | 2.8e-10 |
 | hard | half ellipses with up to 20 revolutions, half hyperbolas | 1,000,000 | 999,717 | 1.8e-12 | 1.0 |
 | widest | 50% ellipses with up to 100 revolutions, 30% hyperbolas, 20% parabolas, and 9 special cases | 1,000,004 of 1,000,009 | 999,734 | 1.5e-9 | 0.97 |
 
-The 5 cases EXCALI fails are all among the 9 special ones: two have no unique transfer plane, and three lie next to such a geometry, where the double-precision inputs and truth limit the comparison.
+The 5 cases ExCALI fails are all among the 9 special ones: two have no unique transfer plane, and three lie next to such a geometry, where the double-precision inputs and truth limit the comparison.
 
 Time per case, in ns:
 
-| Set | EXCALI single | ivLam single | EXCALI batch | EXCALI batch, 6 threads | ivLam, 6 threads |
+| Set | ExCALI single | ivLam single | ExCALI batch | ExCALI batch, 6 threads | ivLam, 6 threads |
 |---|---:|---:|---:|---:|---:|
 | easy | 98 | 209 | 45 | 8.1 | 45 |
 | hard | 121 | 238 | 60 | 10.7 | 48 |
@@ -72,4 +72,4 @@ A current comparison with ivLam on native Linux has not been made.
 
 ## Checks
 
-`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits) and the C interface. `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS, with and without OpenMP. EXCALI v0 and v1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.
+`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits) and the C interface. `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS, with and without OpenMP. ExCALI v0 and v1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.

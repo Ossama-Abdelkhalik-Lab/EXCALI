@@ -1,6 +1,6 @@
 # History
 
-Dated record of every change to EXCALI, with the accuracy and timing measured at the time. Older entries describe code that has since changed; [VALIDATION.md](VALIDATION.md) has the current results. Entries use the file names of their date. On 2027-01-01 `original/` and `adapters/` became `previous_versions/`, and this file was called `VALIDATION.md`. Paths under `research/` in Lamberts-Comparison are in that repository's history, up to commit `334b4ff`.
+Dated record of every change to ExCALI, with the accuracy and timing measured at the time. Older entries describe code that has since changed; [VALIDATION.md](VALIDATION.md) has the current results. Entries use the file names of their date. On 2027-01-01 `original/` and `adapters/` became `previous_versions/`, and this file was called `VALIDATION.md`. Paths under `research/` in Lamberts-Comparison are in that repository's history, up to commit `334b4ff`.
 
 This file records local evidence from Lamberts-Comparison on macOS with GNU Fortran 16.2 and MATLAB R2026b. It is not a claim of global superiority to ivLam or a reproduction of the supplied five-million-case benchmark.
 
@@ -9,28 +9,28 @@ This file records local evidence from Lamberts-Comparison on macOS with GNU Fort
 - Full native comparison suite: **24/24 CTests passed**.
 - Independent standalone repository: **3/3 tests passed**, with OpenMP enabled and disabled.
 - MATLAB R2026b: `build_solvers`, `run_tests`, `test_excali_comparison` and `test_comparison` all completed successfully, including report/plot export and replay. MATLAB required execution outside the filesystem sandbox to initialize its Qt runtime reliably.
-- EXCALI v1 files (then Exact v2.2) were also compared directly against the supplied directory, byte-for-byte. Russell's existing vendor-hash checks passed.
+- ExCALI v1 files (then Exact v2.2) were also compared directly against the supplied directory, byte-for-byte. Russell's existing vendor-hash checks passed.
 
 ## Numerical coverage
 
-- EXCALI v1, serial and vectorized: 517 independently known circular transfers in arbitrary 3D planes, both transfer directions, scalar/batch paths, and explicit unsupported multi-revolution/hyperbolic rejection. The import hash test checks all preserved files.
-- Extended EXCALI: independent circular solutions through 10 revolutions, analytic parabolic/hyperbolic states, exact antipodal solutions with explicit transfer planes, invalid input and missing-plane statuses, and length/mu scales spanning `1e-150/1e-300` to `1e150/1e300`.
+- ExCALI v1, serial and vectorized: 517 independently known circular transfers in arbitrary 3D planes, both transfer directions, scalar/batch paths, and explicit unsupported multi-revolution/hyperbolic rejection. The import hash test checks all preserved files.
+- Extended ExCALI: independent circular solutions through 10 revolutions, analytic parabolic/hyperbolic states, exact antipodal solutions with explicit transfer planes, invalid input and missing-plane statuses, and length/mu scales spanning `1e-150/1e-300` to `1e150/1e300`.
 - 50,000 deterministic mixed requests compared against confluentcontour: elliptic, short/long hyperbolic, near-parabolic and both multi-revolution branches. This is cross-solver agreement, separate from independent truth checks.
 - Near-antipodal and near-coincident/full-period cases checked by independent two-body propagation, including angular gaps down to approximately `1e-12` radians. Near-antipodal cases include both branches through 10 revolutions and extreme unit scaling.
 - 32,400 multi-revolution feasibility decisions against a separately minimized time function, for 1–200 revolutions and relative distances `1e-1` through `1e-6` above/below the minimum. Feasible cases must return a success/merged status; failures cannot pass merely by avoiding status 5.
 - MATLAB MEX integration: source/vendor hashes, MATLAB/native contour parity, dimensional scaling, initialization, input validation, reports, imported scalar and rotated-batch paths, and exact one/four-thread repeatability.
 
-The MATLAB hard mixed fixture (`seed=173`) contains 3,000 generated cases plus nine appended stress cases. EXCALI passes all 3,000 generated cases and four stress cases: **3,004/3,009**, matching confluentcontour's pass count and failing case IDs. The same five stress cases remain visible: three exceed the endpoint velocity tolerance and two are singular without a transfer plane. Russell passes 3,003/3,009. Each v1 build passes 788/3,009; unsupported cases remain in the denominator. These totals do not establish the relative accuracy of the solvers within v1's supported domain.
+The MATLAB hard mixed fixture (`seed=173`) contains 3,000 generated cases plus nine appended stress cases. ExCALI passes all 3,000 generated cases and four stress cases: **3,004/3,009**, matching confluentcontour's pass count and failing case IDs. The same five stress cases remain visible: three exceed the endpoint velocity tolerance and two are singular without a transfer plane. Russell passes 3,003/3,009. Each v1 build passes 788/3,009; unsupported cases remain in the denominator. These totals do not establish the relative accuracy of the solvers within v1's supported domain.
 
 The comparison gate requires both endpoint velocities within `1e-10 + 1e-10*norm(truthVelocity)`. The near-antipodal propagation tests use a tighter normalized terminal-state tolerance of `1e-11`. The mixed cross-solver test uses regime-specific thresholds, including `2e-9` for strongly conditioned long-way hyperbolas.
 
 ## Timing interpretation
 
-Timings of EXCALI v1 and of the current solver must be reported separately. The v1 batch adapters include input validation, rotation into individual local transfer planes and rotation of output velocities back to the input frame. Serial and vector variants retain their supplied kernel-specific compiler flags. The common build uses `-O3 -fno-fast-math`; no `-march=native` speed claim is made. Initialization is outside timed regions. Thread counts are matched, and the parallel build is also checked at one thread.
+Timings of ExCALI v1 and of the current solver must be reported separately. The v1 batch adapters include input validation, rotation into individual local transfer planes and rotation of output velocities back to the input frame. Serial and vector variants retain their supplied kernel-specific compiler flags. The common build uses `-O3 -fno-fast-math`; no `-march=native` speed claim is made. Initialization is outside timed regions. Thread counts are matched, and the parallel build is also checked at one thread.
 
 The supplied `original/README.txt` contains historical timing and percentile claims from a different dataset and build. Those claims are retained as provenance, not adopted as results of this validation. No five-million-case corpus was supplied in the imported folder.
 
-On the 22,000-case mixed benchmark (2,000 per class) the two v1 builds each failed five high-eccentricity cases, with a worst finite relative endpoint error of 0.4079, and rejected the unsupported hyperbolic and multi-revolution requests and about half the near-parabolic class. Their worst long-way elliptic error (`1.05e-11`) exceeded ivLam's (`3.44e-13`), so "more accurate than ivLam" is not supported as a general claim. Timings of the first finite-rectangle EXCALI, before the zero-height update below, are superseded and no longer recorded here.
+On the 22,000-case mixed benchmark (2,000 per class) the two v1 builds each failed five high-eccentricity cases, with a worst finite relative endpoint error of 0.4079, and rejected the unsupported hyperbolic and multi-revolution requests and about half the near-parabolic class. Their worst long-way elliptic error (`1.05e-11`) exceeded ivLam's (`3.44e-13`), so "more accurate than ivLam" is not supported as a general claim. Timings of the first finite-rectangle ExCALI, before the zero-height update below, are superseded and no longer recorded here.
 
 ## Reproduction
 
@@ -50,7 +50,7 @@ test_excali_comparison;
 test_comparison;
 ```
 
-Native `benchmark_mixed` retains independent quad-precision orbital truth and per-regime failure counts for confluentcontour, Russell, both v1 builds and EXCALI (comparison IDs 0–4 since 2026-10-24). `benchmark_native_solvers` exercises complete scalar/batch gateway paths on circular truth. Rejected/failed rows do not justify speed claims.
+Native `benchmark_mixed` retains independent quad-precision orbital truth and per-regime failure counts for confluentcontour, Russell, both v1 builds and ExCALI (comparison IDs 0–4 since 2026-10-24). `benchmark_native_solvers` exercises complete scalar/batch gateway paths on circular truth. Rejected/failed rows do not justify speed claims.
 
 ## Zero-height rectangle update — 2026-10-22
 
@@ -61,7 +61,7 @@ The root step now uses the zero-height limit of the thin rectangle in a fixed on
 
 `benchmark_mixed`, 2,000 cases per class, five repetitions, one thread, Apple silicon, GNU Fortran 16.2, `-O3`. Errors are maximum relative endpoint velocity errors against quad-precision Kepler truth. All solvers had zero failures.
 
-| Class | ivLam ns | EXCALI ns | EXCALI / ivLam | ivLam max error | EXCALI max error |
+| Class | ivLam ns | ExCALI ns | ExCALI / ivLam | ivLam max error | ExCALI max error |
 |---|---:|---:|---:|---:|---:|
 | circular_short | 200 | 257 | 1.28 | 3.6e-15 | 1.6e-15 |
 | elliptic_short | 199 | 279 | 1.40 | 1.1e-13 | 4.4e-14 |
@@ -75,7 +75,7 @@ The root step now uses the zero-height limit of the thin rectangle in a fixed on
 | infeasible_m | 52 | 183 | 3.52 | — | — |
 | hyperbolic_fast | 203 | 241 | 1.19 | 2.9e-15 | 8.2e-15 |
 
-The previous EXCALI implementation took 4.5–5.3 times ivLam's time on the same benchmark (7.0 for infeasible requests).
+The previous ExCALI implementation took 4.5–5.3 times ivLam's time on the same benchmark (7.0 for infeasible requests).
 
 On the Lamberts-Comparison 1,000,000-case elliptic dataset, the update was checked on 95,748 selected cases: 50,000 random cases, every transfer within 10° of 0° or 360°, and every transfer within 1° of 180°. The maximum endpoint error matched the previous implementation in every group: 3.1e-13 for the random cases, 1.6e-14 near 360°, 1.2e-12 below 10°, and 6.9e-11 near 180°. Near 180°, 21 cases exceed 1e-12 (20 before); this is the input-conditioning floor that all solvers share there. Fallbacks to the bracketed iteration occurred in 0–2% of cases per group.
 
@@ -91,9 +91,9 @@ The root extraction is unchanged: closed-form starter, one 8-node zero-height re
 
 All 24 Lamberts-Comparison CTests pass. The standalone repository passes 3/3 with OpenMP on and off, and also with `EXCALI_PGO=USE`.
 
-`benchmark_mixed`, 2,000 cases per class, minimum of five block timings in each of five interleaved runs, one thread, Apple M1 Pro, GNU Fortran 16.2, `-O3 -fno-fast-math` (no PGO). All solvers had zero failures. "Before" is EXCALI at commit 50b9585.
+`benchmark_mixed`, 2,000 cases per class, minimum of five block timings in each of five interleaved runs, one thread, Apple M1 Pro, GNU Fortran 16.2, `-O3 -fno-fast-math` (no PGO). All solvers had zero failures. "Before" is ExCALI at commit 50b9585.
 
-| Class | ivLam ns | EXCALI before | EXCALI now | now / ivLam | ivLam max error | EXCALI max error |
+| Class | ivLam ns | ExCALI before | ExCALI now | now / ivLam | ivLam max error | ExCALI max error |
 |---|---:|---:|---:|---:|---:|---:|
 | circular_short | 198 | 253 | 158 | 0.80 | 3.6e-15 | 2.2e-15 |
 | elliptic_short | 197 | 278 | 164 | 0.83 | 1.1e-13 | 4.4e-14 |
@@ -127,7 +127,7 @@ Average work per solve, from instrumented builds:
 - **95,748 selected cases** from the 1,000,000-case elliptic dataset: every case is within 4× of the previous implementation's error (or below 1e-14). The group maxima are unchanged: 3.1e-13 for the random cases, 1.6e-14 near 360°, 1.2e-12 below 10° and 6.9e-11 near 180°.
 - **Multi-revolution, 20,000 cases per class** under three seeds, compared case by case: p99.9 errors match the previous implementation within ±30%. Cases that got worse and cases that got better occur in similar numbers. All of them lie within about 1e-5 of the minimum time, where the root is poorly conditioned, and the two versions agree to about 1e-13. Per-seed worst cases moved both ways: 1.3e-9 → 1.0e-9 and 1.5e-10 → 1.6e-11 on two seeds, and 3.3e-12 → 1.6e-11 on the third.
 
-**Profile-guided build:** `EXCALI_PGO=USE` makes EXCALI a further 3–5% faster in every class. The table above does not use it, because the comparison builds every solver with the same flags.
+**Profile-guided build:** `EXCALI_PGO=USE` makes ExCALI a further 3–5% faster in every class. The table above does not use it, because the comparison builds every solver with the same flags.
 
 **Measured on this machine and not adopted.** These are platform-dependent trade-offs. The adopted code has no platform-specific paths, so none of these choices is built into it:
 - **Mixed precision:** a single-precision stage 1 saved 4–11 ns per 8-node stage. It then needs a double-precision stage 2 on every solve, instead of on about 10% of solves, so here it was a net loss. With wider single-precision vectors (for example AVX-512) the balance could change.
@@ -144,7 +144,7 @@ Also checked in Docker (`gcc:14` image, GNU Fortran 14.4, glibc):
 
 - **Linux aarch64 and Linux x86-64:** the standalone tests pass, 3/3 with OpenMP on and 3/3 with it off. The x86-64 run is emulated, so it gives no timing information.
 - **95,748 selected cases on Linux aarch64:** the errors are identical to macOS.
-- **95,748 selected cases on Linux x86-64:** no case is worse than 4× the previous EXCALI on that platform, and every group maximum is unchanged from it. In the near-180° group, both versions differ from their macOS results in 47 cases, with a maximum of 1.0e-10 against 6.9e-11. That group sits at the input-conditioning floor, where x86-64's different rounding (no fused multiply-add by default) and different libm show.
+- **95,748 selected cases on Linux x86-64:** no case is worse than 4× the previous ExCALI on that platform, and every group maximum is unchanged from it. In the near-180° group, both versions differ from their macOS results in 47 cases, with a maximum of 1.0e-10 against 6.9e-11. That group sits at the input-conditioning floor, where x86-64's different rounding (no fused multiply-add by default) and different libm show.
 
 Every timing above is from one Apple M1 Pro.
 
@@ -152,7 +152,7 @@ Every timing above is from one Apple M1 Pro.
 
 The comparison repository's `native` workflow runs `benchmark_mixed` (2,000 cases per class, five repetitions) on an `ubuntu-latest` runner: x86-64, GNU Fortran 13.3, the same `-O3 -fno-fast-math` flags. All solvers had zero failures. Shared runners are noisy, so the ratios matter more than the absolute times.
 
-| Class | ivLam ns | EXCALI ns | EXCALI / ivLam | ivLam max error | EXCALI max error |
+| Class | ivLam ns | ExCALI ns | ExCALI / ivLam | ivLam max error | ExCALI max error |
 |---|---:|---:|---:|---:|---:|
 | circular_short | 264 | 287 | 1.09 | 3.5e-15 | 1.8e-15 |
 | elliptic_short | 264 | 321 | 1.22 | 1.5e-13 | 4.3e-14 |
@@ -166,15 +166,15 @@ The comparison repository's `native` workflow runs `benchmark_mixed` (2,000 case
 | infeasible_m | 93 | 57 | 0.61 | — | — |
 | hyperbolic_fast | 280 | 301 | 1.07 | 4.7e-15 | 1.0e-14 |
 
-A follow-up profile on one x86-64 runner compared the previous and current EXCALI in the same job. Computing sinh/cosh from one `exp` (or a Taylor series), and removing redundant divisions and square roots, changed the ratio to ivLam as follows:
+A follow-up profile on one x86-64 runner compared the previous and current ExCALI in the same job. Computing sinh/cosh from one `exp` (or a Taylor series), and removing redundant divisions and square roots, changed the ratio to ivLam as follows:
 - hyperbolic: 1.41 → 1.31;
 - hyperbolic_fast: 1.07 → 1.00;
 - near_parabolic: 1.39 → 1.35;
 - all classes combined: 1.21 → 1.18.
 
-The baseline x86-64 target used by plain `-O3` has no fused multiply-add, which EXCALI's polynomial evaluations rely on more than ivLam does.
+The baseline x86-64 target used by plain `-O3` has no fused multiply-add, which ExCALI's polynomial evaluations rely on more than ivLam does.
 
-So EXCALI's speed relative to ivLam depends on the platform. It is 0.76–1.10× on Apple silicon with macOS's libm, and 1.07–1.40× on this x86-64 runner. Its accuracy advantage holds on both. The same pattern appeared on Linux aarch64 in Docker on the M1: glibc's `sinh`/`cosh`, `cbrt` and `asinh` took about twice Apple's time, and the rectangle kernel ran more slowly. Those Docker timings ran inside a VM, though, so they are only indicative.
+So ExCALI's speed relative to ivLam depends on the platform. It is 0.76–1.10× on Apple silicon with macOS's libm, and 1.07–1.40× on this x86-64 runner. Its accuracy advantage holds on both. The same pattern appeared on Linux aarch64 in Docker on the M1: glibc's `sinh`/`cosh`, `cbrt` and `asinh` took about twice Apple's time, and the rectangle kernel ran more slowly. Those Docker timings ran inside a VM, though, so they are only indicative.
 
 ## Contour-only safeguards — 2026-10-24
 
@@ -183,7 +183,7 @@ The two derivative-based iterations left in the root solve were replaced with ze
 - **Starter misses** used to fall back to bracketed Newton/bisection, whose first step was a finite complex rectangle. They now continue as a *bracketed contour*. Every estimate is a zero-height rectangle ratio centred on the current point. `T` is monotone on the branch, so two pieces of information shrink the starter's bracket: the sign of `T - t` at the centre, and the rectangle's own sign test (a sign change confines the root to the rectangle; none moves the bracket edge past it). An estimate outside the bracket is replaced by its midpoint. A rectangle that leaves the domain (for example past the hyperbolic branch point) returns a non-finite ratio and only halves `L`.
 - **Very short hyperbolas** (`t < 0.1 t_p`) solved `T(Y) = t` in `Y = sqrt(y)` by Newton with a complex-step derivative. They now use the same bracketed contour in `Y`, with the closed-form `dT/dY = 3Y^2 F + a - 2Y^4 F'(w)/(b sinh w)`. The anomaly coordinate `w` cannot replace `Y` there: in a stress test of 20,000 hyperbolas with `e` from 30 to 10,000, 72% of the cases failed in `w` because the root sits within rounding of the branch point.
 
-The finite complex rectangle and the complex time function are gone. EXCALI no longer uses complex arithmetic anywhere. The only derivative-based iteration left is the Halley search for the multi-revolution minimum time (one or two steps).
+The finite complex rectangle and the complex time function are gone. ExCALI no longer uses complex arithmetic anywhere. The only derivative-based iteration left is the Halley search for the multi-revolution minimum time (one or two steps).
 
 Removing the safeguard altogether is not possible without failures. With it disabled, 0.02–0.77% of each class of `benchmark_mixed` return status `-4` (20,000 cases per class, eight seeds). In most of these the starter is far from the root and the reach-limited interval never contains it (for example a long-way hyperbola whose `T - t` stays near +0.31 across the whole interval), or the root sits beside a pole of `T`.
 
@@ -213,9 +213,9 @@ Compiled-in starter tables (`src/excali_tables.inc`, generated by `tools/gen_tab
 - 1,000,009-case hard mixed dataset (seed 4242): identical pass counts and statuses to the previous implementation in every category.
 - Fast-path coverage (20,000 cases per class): the one-rectangle path finishes 99.4–100% of the cases the starters cover; 94.5% of the `hyperbolic` class is covered (the rest are very short hyperbolas, `t < 0.1 t_p`, which keep the bracketed contour in `sqrt(y)`), and 99.8% of multi-revolution cases.
 
-`benchmark_mixed`, 2,000 cases per class, minimum of seven block timings, one thread, Apple M1 Pro, GNU Fortran 16.2, `-O3 -fno-fast-math`. The machine was under background load; ratios within a run are reliable, absolute times to about ±5%. "Before" is EXCALI at commit 4f759c8 in a run with ivLam at 198 ns overall.
+`benchmark_mixed`, 2,000 cases per class, minimum of seven block timings, one thread, Apple M1 Pro, GNU Fortran 16.2, `-O3 -fno-fast-math`. The machine was under background load; ratios within a run are reliable, absolute times to about ±5%. "Before" is ExCALI at commit 4f759c8 in a run with ivLam at 198 ns overall.
 
-| Class | ivLam ns | confluentcontour ns | EXCALI v1 serial ns | EXCALI before | EXCALI now | now / ivLam |
+| Class | ivLam ns | confluentcontour ns | ExCALI v1 serial ns | ExCALI before | ExCALI now | now / ivLam |
 |---|---:|---:|---:|---:|---:|---:|
 | circular_short | 199 | 187 | 213 | 160 | 150 | 0.75 |
 | elliptic_short | 198 | 198 | 220 | 169 | 152 | 0.77 |
@@ -232,11 +232,11 @@ Compiled-in starter tables (`src/excali_tables.inc`, generated by `tools/gen_tab
 
 The batch entry, same classes and cases (native harness, interleaved with the single-solve loop of the previous implementation, ns per case): circular_short 90, elliptic_short 94, elliptic_long 101, high_ecc 105, hyperbolic 117, near_parabolic 105, multirev_1 116, multirev_2_3 117, multirev_long 137, infeasible_m 23, hyperbolic_fast 110; 101 overall against 182.
 
-On the 1,000,000-case zero-revolution elliptic dataset of the MATLAB comparison (native batch routines, one thread, interleaved): EXCALI `excali_batch` 118 ns per case, EXCALI v1 serial batch 133, EXCALI v1 vector batch 120. EXCALI fails none; each EXCALI v1 build fails 3 at the MATLAB tolerance. On the hard mixed dataset EXCALI v1's batches are faster per case only because they reject the 74% of cases outside their domain.
+On the 1,000,000-case zero-revolution elliptic dataset of the MATLAB comparison (native batch routines, one thread, interleaved): ExCALI `excali_batch` 118 ns per case, ExCALI v1 serial batch 133, ExCALI v1 vector batch 120. ExCALI fails none; each ExCALI v1 build fails 3 at the MATLAB tolerance. On the hard mixed dataset ExCALI v1's batches are faster per case only because they reject the 74% of cases outside their domain.
 
 Accuracy on 20,000 cases per class against quad-precision truth (relative endpoint velocity error):
 
-| Class | EXCALI p99 | confluentcontour p99 | ivLam p99 | EXCALI p99.9 | confluentcontour p99.9 | ivLam p99.9 |
+| Class | ExCALI p99 | confluentcontour p99 | ivLam p99 | ExCALI p99.9 | confluentcontour p99.9 | ivLam p99.9 |
 |---|---:|---:|---:|---:|---:|---:|
 | circular_short | 1.2e-15 | 1.0e-15 | 2.0e-15 | 1.6e-15 | 1.4e-15 | 3.1e-15 |
 | elliptic_short | 2.2e-15 | 2.4e-15 | 8.1e-15 | 8.0e-15 | 8.2e-15 | 6.0e-14 |
@@ -249,7 +249,7 @@ Accuracy on 20,000 cases per class against quad-precision truth (relative endpoi
 | multirev_long | 1.9e-14 | 2.0e-14 | 7.2e-14 | 1.8e-13 | 1.9e-13 | 3.1e-13 |
 | hyperbolic_fast | 4.0e-15 | 4.7e-15 | 1.2e-15 | 5.6e-15 | 7.5e-15 | 1.9e-15 |
 
-ivLam fails 4 of the 60,000 multi-revolution cases; EXCALI and confluentcontour fail none. EXCALI's worst multi-revolution case (1.75e-11, unchanged from the previous implementation) lies 7.7e-11 above the minimum time, where the two branch roots are about 7e-6 apart; confluentcontour reaches 8e-13 there and ivLam fails.
+ivLam fails 4 of the 60,000 multi-revolution cases; ExCALI and confluentcontour fail none. ExCALI's worst multi-revolution case (1.75e-11, unchanged from the previous implementation) lies 7.7e-11 above the minimum time, where the two branch roots are about 7e-6 apart; confluentcontour reaches 8e-13 there and ivLam fails.
 
 **Hard stress cases.** Of the nine appended stress cases, `circular`, `high_eccentricity`, `near_parabolic` and `near_half_short` pass. The exact solution of the rounded double inputs, computed in quad precision, already misses the generating orbit by 1.6e-9 for `near_collinear` and 3e-10 for `near_half_long` (transfer angle within 1e-7 of 0 or pi: the orbit plane is known only to about 1e-9 from `r1 x r2`); `near_full_orbit` is similarly conditioned. `singular_half` and `singular_coincident` have no defined transfer plane. These five cannot meet the 1e-10 velocity tolerance from double inputs.
 
@@ -262,7 +262,7 @@ ivLam fails 4 of the 60,000 multi-revolution cases; EXCALI and confluentcontour 
 
 Accuracy on 20,000 cases per class against quad-precision truth (relative endpoint velocity error, p99 / p99.9 / max):
 
-| Class | EXCALI | confluentcontour | ivLam |
+| Class | ExCALI | confluentcontour | ivLam |
 |---|---|---|---|
 | circular_short | 1.2e-15 / 1.7e-15 / 2.4e-15 | 1.0e-15 / 1.4e-15 / 1.9e-15 | 2.0e-15 / 3.1e-15 / 4.2e-15 |
 | elliptic_short | 2.1e-15 / 7.0e-15 / 4.8e-14 | 2.4e-15 / 8.2e-15 / 4.8e-14 | 8.1e-15 / 6.0e-14 / 4.5e-13 |
@@ -275,17 +275,17 @@ Accuracy on 20,000 cases per class against quad-precision truth (relative endpoi
 | multirev_long | 1.9e-14 / 1.6e-13 / 1.8e-11 | 2.0e-14 / 1.9e-13 / 2.2e-12 | 7.2e-14 / 3.1e-13 / 1.3e-12 (2 fail) |
 | hyperbolic_fast | 1.0e-15 / 1.7e-15 / 2.8e-15 | 4.7e-15 / 7.5e-15 / 1.4e-14 | 1.2e-15 / 1.9e-15 / 3.0e-15 |
 
-EXCALI is below ivLam at p99 and p99.9 in every class and at the maximum in every class except multirev_long (one case 7.7e-11 above the minimum time, where ivLam fails two cases). Medians are at the rounding floor for all three (2-5e-16; ivLam's is lower by up to 1.3e-16 in five classes). The quad-precision exact solution of the rounded inputs, rounded to double, sets the floor at about 6e-16 (p99) for near_parabolic and 9e-16 for hyperbolic_fast.
+ExCALI is below ivLam at p99 and p99.9 in every class and at the maximum in every class except multirev_long (one case 7.7e-11 above the minimum time, where ivLam fails two cases). Medians are at the rounding floor for all three (2-5e-16; ivLam's is lower by up to 1.3e-16 in five classes). The quad-precision exact solution of the rounded inputs, rounded to double, sets the floor at about 6e-16 (p99) for near_parabolic and 9e-16 for hyperbolic_fast.
 
-**Speed (batch routines, one thread, interleaved, Apple M1 Pro under background load):** on the 1,000,000-case zero-revolution elliptic dataset EXCALI 114 ns per case, EXCALI v1 vector 120, serial 133 (EXCALI 0 failures, EXCALI v1 3). On the zero-revolution ellipses of the hard mixed dataset (the cases EXCALI v1 attempts, 66,667): EXCALI 115 ns, EXCALI v1 vector 116, serial 131 (failures 2 versus 34). Over the whole hard dataset EXCALI v1's batches average 143-165 ns against EXCALI's 195 only because they reject 737,000 of the 1,000,009 cases; EXCALI solves all but 7. Single solves through `excali_one` cost about 8% more than before the code paths were merged (the price of one code path); they remain 0.88 times ivLam's time overall in `benchmark_mixed` (0.73-0.92 per class, except 1.02 for hyperbolic and 1.07 for hyperbolic_fast, where the double-double velocities add their cost).
+**Speed (batch routines, one thread, interleaved, Apple M1 Pro under background load):** on the 1,000,000-case zero-revolution elliptic dataset ExCALI 114 ns per case, ExCALI v1 vector 120, serial 133 (ExCALI 0 failures, ExCALI v1 3). On the zero-revolution ellipses of the hard mixed dataset (the cases ExCALI v1 attempts, 66,667): ExCALI 115 ns, ExCALI v1 vector 116, serial 131 (failures 2 versus 34). Over the whole hard dataset ExCALI v1's batches average 143-165 ns against ExCALI's 195 only because they reject 737,000 of the 1,000,009 cases; ExCALI solves all but 7. Single solves through `excali_one` cost about 8% more than before the code paths were merged (the price of one code path); they remain 0.88 times ivLam's time overall in `benchmark_mixed` (0.73-0.92 per class, except 1.02 for hyperbolic and 1.07 for hyperbolic_fast, where the double-double velocities add their cost).
 
 **Stress:** 400,000 extreme random requests give identical statuses to the implementation at the start of the day (commit 36228ca). The 1,172 solutions that differ by more than 1e-11 are all within 1e-4 rad of a 180-degree transfer, where independent propagation shows neither version consistently closer (both miss by about 1e-9).
 
-**Very short hyperbolas (same day, later).** A rectangle in `xi = wb - w`, the distance from the short-way branch point, with `y = 2b*sinh(wb - xi/2)*sinh(xi/2)` (full relative precision as `y -> 0`) and a table of `xi/(wb*u**2)` for `u = t/tp < 0.1`, replaces the bracketed `sqrt(y)` contour for about 90% of those cases. The hyperbolic tables moved to a grid uniform in `sqrt|tau|` (worst error 0.4% of the singularity bound, against 0.9%), which extends them to `|tau| = 4e-4`, transfers within about 0.1 degree of 180 degrees. Exact parabolas no longer take the double-double velocity path. On the 1,000,009-case hard mixed dataset the batch now takes about 152 ns per case (195 before these two changes); EXCALI v1's vector batch takes about 145 ns and its serial batch 166 ns while rejecting 74% of the cases (its vector kernel runs the whole pipeline on every case, so a rejected case costs about as much as a solved one). On the 1,000,000-case zero-revolution elliptic dataset EXCALI takes 115-117 ns per case against EXCALI v1's 121-124 (vector) and 134-137 (serial).
+**Very short hyperbolas (same day, later).** A rectangle in `xi = wb - w`, the distance from the short-way branch point, with `y = 2b*sinh(wb - xi/2)*sinh(xi/2)` (full relative precision as `y -> 0`) and a table of `xi/(wb*u**2)` for `u = t/tp < 0.1`, replaces the bracketed `sqrt(y)` contour for about 90% of those cases. The hyperbolic tables moved to a grid uniform in `sqrt|tau|` (worst error 0.4% of the singularity bound, against 0.9%), which extends them to `|tau| = 4e-4`, transfers within about 0.1 degree of 180 degrees. Exact parabolas no longer take the double-double velocity path. On the 1,000,009-case hard mixed dataset the batch now takes about 152 ns per case (195 before these two changes); ExCALI v1's vector batch takes about 145 ns and its serial batch 166 ns while rejecting 74% of the cases (its vector kernel runs the whole pipeline on every case, so a rejected case costs about as much as a solved one). On the 1,000,000-case zero-revolution elliptic dataset ExCALI takes 115-117 ns per case against ExCALI v1's 121-124 (vector) and 134-137 (serial).
 
-Maximum error over the cases both solvers solve (20,000 per class; ivLam fails 4 multi-revolution cases that EXCALI solves): EXCALI / ivLam circular_short 2.4e-15 / 4.2e-15, elliptic_short 4.8e-14 / 4.5e-13, elliptic_long 3.1e-14 / 1.4e-12, high_ecc 2.9e-14 / 2.8e-12, hyperbolic 3.9e-14 / 1.0e-13, near_parabolic 1.5e-15 / 1.6e-15, multirev_1 1.8e-12 / 2.6e-12, multirev_2_3 1.6e-12 / 3.7e-12, multirev_long 9.5e-13 / 1.3e-12, hyperbolic_fast 2.8e-15 / 3.0e-15. All checks pass: standalone 3/3 (OpenMP on and off), Lamberts-Comparison 9/9, MATLAB suites (hard mixed fixture 3,004/3,009), identical statuses to commit 36228ca on 400,000 extreme requests and on the 1M hard mixed dataset.
+Maximum error over the cases both solvers solve (20,000 per class; ivLam fails 4 multi-revolution cases that ExCALI solves): ExCALI / ivLam circular_short 2.4e-15 / 4.2e-15, elliptic_short 4.8e-14 / 4.5e-13, elliptic_long 3.1e-14 / 1.4e-12, high_ecc 2.9e-14 / 2.8e-12, hyperbolic 3.9e-14 / 1.0e-13, near_parabolic 1.5e-15 / 1.6e-15, multirev_1 1.8e-12 / 2.6e-12, multirev_2_3 1.6e-12 / 3.7e-12, multirev_long 9.5e-13 / 1.3e-12, hyperbolic_fast 2.8e-15 / 3.0e-15. All checks pass: standalone 3/3 (OpenMP on and off), Lamberts-Comparison 9/9, MATLAB suites (hard mixed fixture 3,004/3,009), identical statuses to commit 36228ca on 400,000 extreme requests and on the 1M hard mixed dataset.
 
-**Floors set by the double-precision inputs.** Solving a case exactly (quad precision) from its rounded inputs gives the smallest error any double-precision solver can guarantee against the generating orbit. For the multirev_long case that sets EXCALI's maximum (m = 4, 7.7e-11 above the minimum time, which ivLam fails), that floor is 4.0e-12; EXCALI gives 1.75e-11 and confluentcontour 8e-13 (below the floor, by cancellation of rounding errors). ivLam's 1.28e-12 maximum in that class is over the cases it solves, so no solver can beat it there except by chance. For the stress cases near_collinear and near_half_long the floor is 1.6e-9 and 3e-10, above the 1e-10 velocity tolerance; singular_half and singular_coincident have no defined transfer plane. Medians are at the rounding floor for all solvers (exact-solution floors 1.2-1.4e-16; ivLam 2.0-2.7e-16; EXCALI 2.0-4.5e-16); EXCALI's double-double f,g velocities reach about 2.0-2.4e-16 in every class but cost about 13 ns per case if used everywhere, so they are used only near the parabola and the short-way branch point.
+**Floors set by the double-precision inputs.** Solving a case exactly (quad precision) from its rounded inputs gives the smallest error any double-precision solver can guarantee against the generating orbit. For the multirev_long case that sets ExCALI's maximum (m = 4, 7.7e-11 above the minimum time, which ivLam fails), that floor is 4.0e-12; ExCALI gives 1.75e-11 and confluentcontour 8e-13 (below the floor, by cancellation of rounding errors). ivLam's 1.28e-12 maximum in that class is over the cases it solves, so no solver can beat it there except by chance. For the stress cases near_collinear and near_half_long the floor is 1.6e-9 and 3e-10, above the 1e-10 velocity tolerance; singular_half and singular_coincident have no defined transfer plane. Medians are at the rounding floor for all solvers (exact-solution floors 1.2-1.4e-16; ivLam 2.0-2.7e-16; ExCALI 2.0-4.5e-16); ExCALI's double-double f,g velocities reach about 2.0-2.4e-16 in every class but cost about 13 ns per case if used everywhere, so they are used only near the parabola and the short-way branch point.
 
 ## Smaller starter tables — 2026-10-27 (later)
 
@@ -384,7 +384,7 @@ Zero-revolution ellipses take one path: geometry → starter → one fixed Gauss
 - **Truth sets** (119,531 cases): failure counts and maximum errors identical to the previous version in every category.
 - **Stress sets:** 40,000 zero-revolution and 24,000 multi-revolution cases, 0 failures (the previous version: 1 and 12).
 - **Tests.** Lamberts-Comparison CTest 9/9 (Release, Debug), standalone 3/3.
-- **benchmark_mixed** (3 interleaved runs, against EXCALI before 2026-11-03): zero failures. Elliptic classes take 0.99–1.035 of the previous version's time, within this machine's run-to-run spread. A controlled circular-transfer timing gives 153 ns for both.
+- **benchmark_mixed** (3 interleaved runs, against ExCALI before 2026-11-03): zero failures. Elliptic classes take 0.99–1.035 of the previous version's time, within this machine's run-to-run spread. A controlled circular-transfer timing gives 153 ns for both.
 - **Code generation.** Adding the 8-node branch inside `fast_coordinate` cost 14 ns on circular transfers that never take it, so `solve_chunk` widens the rectangle after the call instead.
 - **24-point region formulas.** The per-region formulas (`ratio_root`) use 24 Gauss–Legendre points instead of 32.
   - Accuracy is identical in every truth category; 16 points lose accuracy (up to 4.9e-12).
@@ -393,7 +393,7 @@ Zero-revolution ellipses take one path: geometry → starter → one fixed Gauss
 
     | Version | Time per case |
     |---|---:|
-    | Previous EXCALI | 140 ns |
+    | Previous ExCALI | 140 ns |
     | Previous version | 207 ns |
     | Single path, 32 points | 200 ns |
     | Single path, 24 points | 186 ns |
@@ -411,7 +411,7 @@ Zero-revolution ellipses take one path: geometry → starter → one fixed Gauss
 - **Short-way table toward `tau -> 1` (`tabp`).** A second 32×32×2 table covers short-way ellipses for `tau` in `[0.75, 1-1e-6]`, on a grid uniform in `1-sqrt(1-tau)`. It splits at `v = pi/2` (`T_half = T(pi/2)`, closed form). On the pole side it stores `(pi-v)/(s1*(K/T_half)^(1/3))`; `(K/T_half)^(1/3)` stays finite as `tau -> 1`. On the parabola side it stores `v^2/(s2*(s2+2*e0))`, `s2 = (t-t_p)/(T_half-t_p)`, `e0 = t_p/(T_half-t_p)`. As `lam -> 1`, `v^2` is proportional to `s2*(s2+2*e0)`, which absorbs the branch point's boundary layer.
   - Starter error: at most 3.1e-5 of `min(v, pi-v)` over the whole range, so these ellipses use 3 nodes.
   - Truth sets: identical or better in every category. Stress sets: 0 failures.
-  - `excali_batch` on the 70,000 hard elliptic truth cases: 187 → 147 ns per case (the previous EXCALI: 140 ns). The short-way degenerate ellipses that used the 24-point Y formula now take the single path.
+  - `excali_batch` on the 70,000 hard elliptic truth cases: 187 → 147 ns per case (the previous ExCALI: 140 ns). The short-way degenerate ellipses that used the 24-point Y formula now take the single path.
 - **Long-way closed-form starter (`tau < -0.9`).** As `tau -> -1`, `T/|b|^1.5` has a plateau at `pi/4` between a body, where `d = pi - v` depends only on `th = t/|b|^1.5`, and a pole layer of width `eta = sqrt(2*y_end/|b|)`. `long_d` uses three forms:
   - the pole layer `(pi/4)((1+eta^2/d^2)^1.5-1) = th - pi/4`, solved exactly when it gives `d < 2*eta`;
   - the transition cubic `d^3/2 + (th-pi/4) d^2 = 3*pi*eta^2/8`, in the scaled form `x^3/2 + chi x^2 = 3*pi/8` (`d = eta^(2/3) x`), solved through `1/x` for `chi > 0` and directly otherwise by trigonometric or hyperbolic formulas (cancellation-free), when it gives `d < 0.1`;
@@ -422,7 +422,7 @@ Zero-revolution ellipses take one path: geometry → starter → one fixed Gauss
   - Short-way `tau > 1-1e-6` clamps `tabp` at its edge, also 8 nodes at bound/4.
   - No zero-revolution ellipse in the truth sets or the 40,000-case stress set reaches the region formulas, so their elliptic dispatch was removed.
   - Truth sets equal or better in every category, both stress sets 0 failures, all tests pass.
-  - `excali_batch` on the hard elliptic set: 145 ns per case (previous EXCALI 140 ns).
+  - `excali_batch` on the hard elliptic set: 145 ns per case (previous ExCALI 140 ns).
   - Earlier attempts that failed: the `v = pi/2` split on the long way (errors to 1e6), and a matched composite with a correction table (Cardano cancellation deep in the layer).
 - **benchmark_mixed** (final, 3 interleaved runs): zero failures; maximum errors equal or lower in every elliptic class. Overall time is 1.02 of the previous version (174 against 171 ns); elliptic classes 1.02–1.07. The controlled circular-transfer timing is equal (153 ns), so part of this is code layout between separately built binaries.
 - **Size.** `src/excali_solver.f90` is 1,687 lines, against 1,573 before. The additions are the two table lookups (`table_vp`, `long_d` with `depressed_max`), the 24-point constants, the per-side table scale and the node widening. The removals are the elliptic region dispatch, now unreachable.
@@ -574,7 +574,7 @@ Every final rectangle again computes its second moment. `de = |Q2/Q0 - (Q1/Q0)^2
 
 ## Single path for multiple revolutions off the tables (2026-11-05)
 
-`mrev_edge` replaces `general_root` (`mrev_global`, `branch_fixed`, `ratio_root`, `zeval`) and the 24- and 32-point rules. Multiple revolutions off the tables (`abs(tau) > 0.9`) now take the same three steps as everything else, and every case in EXCALI takes one path.
+`mrev_edge` replaces `general_root` (`mrev_global`, `branch_fixed`, `ratio_root`, `zeval`) and the 24- and 32-point rules. Multiple revolutions off the tables (`abs(tau) > 0.9`) now take the same three steps as everything else, and every case in ExCALI takes one path.
 
 - **Coordinate.** `zeta` about the crowded pole, `sin(x/2) = s0 sinh(zeta)`, `x = v` (short way) or `pi - v` (long way). There `y = y_c cosh^2(zeta)` exactly, and `T = A coth^3(zeta)/cos^3(x/2) + sqrt(y_c) cosh(zeta) (±y_c cosh^2(zeta) G(x) + a)`. Each term is evaluated directly, with `zeta`-derivatives to third order by Taylor arithmetic (`jmul`, `jcomp`). In `v`, `T'` near `v*` cancels about 30 digits once `1 - abs(tau)` falls below about `1e-10`, so a double-precision formula in `v` cannot locate the minimum there.
 - **Minimum time.** One 8-node ratio of `1/T'` over half-width 2 about the large-`m` estimate puts `v*` within 3.7e-5 of its bound in `zeta` (1.8e-9 in `x`). A second 8-node ratio at bound/16 then reproduces a 32-node ratio's `v*` to rounding (3.7e-16 relative). Feasibility decided by `t_min = T(v*)` matched 50-digit minima within 2e-15 to 4e-15 in 40 random cases. That is inside the 16-ulp `t = t_min` tolerance.
@@ -642,7 +642,7 @@ Validation:
 - **Smaller multi-revolution root table.** `mr_q` moved from a uniform 32 `tau` × 16 `abs(sigma)` grid to 16 × 12: `tau = 0.9 sin(1.45 x)/sin(1.45)` with `x` uniform (one `asin` per lookup), and points uniform in `sqrt(abs(sigma))`. That is 4,224 values instead of 11,264, and more accurate. In 4,000 random cases (`m` from 1 to 1,000, `abs(sigma)` from `1e-2` to 1) the worst starter error relative to the bound is 1.4%, against 2.8% for the old grid; on another seed 0.97% against 1.1%. Both worst cases sit near `tau = -0.89`, `m = 2`. Uniform 16 × 16 reaches 5.4%, and uniform 16 × 8 7.4%.
   - Results: truth sets unchanged (adversarial category 17 maximum 2.3e-14 to 5.4e-14). 7,887 of the 10,000 multi-revolution truth cases change in the last bits, at most 2.4e-11 relative, with every summary the same. zs2, hs, ps, ms, ms4d and both `abs(tau) > 0.9` stress sets are identical. Timing unchanged.
 - **Table totals.** 20,352 values (606 KB source, 163 KB compiled) became 13,696 values (155 KB source, 55 KB compiled).
-- **Linux x86-64** (Docker gcc:14, amd64): CTest 3/3; the comparison repository's EXCALI test agrees with the contour solver in all five classes (0 bad); the `abs(tau) > 0.9` stress set (10,000 cases) and the extreme variant have no `-4`.
+- **Linux x86-64** (Docker gcc:14, amd64): CTest 3/3; the comparison repository's ExCALI test agrees with the contour solver in all five classes (0 bad); the `abs(tau) > 0.9` stress set (10,000 cases) and the extreme variant have no `-4`.
 
 ## One elliptic table (2026-11-06)
 
@@ -661,7 +661,7 @@ The zero-revolution elliptic starters `tab` (`abs(tau) <= 0.9`, split at `s = 1/
   The old `tab` was within 0.11% for `abs(tau) < 0.75` and 3.9% to 0.9, with 8 nodes at bound/8 from `-0.75`. `-0.75 <= tau < -0.6` now takes 8 nodes, and `-0.9 <= tau < -0.8` bound/4.
 - **Results.** Truth sets: zero_rev, harness_mixed, multirev and infeasible identical; adversarial category 16 maximum 6.8e-16 to 9.3e-16, dev category 1 7.22e-15 to 7.24e-15. zs2 (40k), hs (100k), ps (60k): 0 failures, no velocity differs from the previous build by more than 1e-10. ms, ms4d, `abs(tau) > 0.9` stress and the extreme variant: identical.
 - **Timing** (20,000 random zero-revolution ellipses, interleaved, machine under load): single 178-184 ns before, 177-179 after; batch 110-115 before, 111-117 after. Unchanged within noise.
-- **Linux x86-64** (Docker gcc:14, amd64): the comparison repository's EXCALI test, 0 bad in all five classes; the `abs(tau) > 0.9` stress set and the extreme variant have no `-4`.
+- **Linux x86-64** (Docker gcc:14, amd64): the comparison repository's ExCALI test, 0 bad in all five classes; the `abs(tau) > 0.9` stress set and the extreme variant have no `-4`.
 - **Alternatives studied** (Python mirror of the rectangle, same error measure):
   - Two rectangles with a 12×12×2 table (288 values) reach rounding level, but a second rectangle costs 41% single and 55% batch.
   - A fixed-node rectangle over all of `[0, pi]` in `X = v^2`, then a local rectangle, reaches rounding level for `abs(tau) <= 0.9` with no table, but fails toward `abs(tau) = 1`, where a singularity approaches the interval's end.
@@ -697,7 +697,7 @@ Every merged version was timed on the same cases (zero_rev.csv 100,000 and multi
 - **Single calls.** The largest single-call cost was "one code path" (`excali_one` as a block of one in `solve_chunk`, +33 ns): the block's arrays and stage loops only pay when several cases overlap. `excali_one` is a straight-line routine again. The stages live in `src/excali_stages.inc`, included in the `contains` part of both `solve_chunk` and `excali_one`, so the formulas exist once and each host inlines its own copy. Zero-revolution single solves 211 to 190 ns; batch unchanged.
 - **Agreement.** No status differs between `excali_one` and `excali_batch` on any dataset. Velocities agree to rounding (at most 8e-15 relative on zero_rev, dev, harness_mixed, sweep_zero); where the problem amplifies rounding they differ up to 1.6e-12 (multi-revolution near `t_min`) and 2.3e-10 (adversarial ill-conditioned cases). The cause is different multiply-add fusion in the two inlined copies; neither is more accurate.
 - **Multiple revolutions** crept up about 15% over #6, #9-#11 and #13 with no single cause; the `asin` in the `mr_q` index (#11) costs 1-2 ns.
-- **Results.** Every validation summary (truth sets, zs2, hs, ps, ms, ms4d, ms6, ms7) is identical to the previous build. CTest 3/3. Linux x86-64 (Docker): comparison EXCALI test 0 bad in all five classes; the multi-revolution stress sets have no `-4`.
+- **Results.** Every validation summary (truth sets, zs2, hs, ps, ms, ms4d, ms6, ms7) is identical to the previous build. CTest 3/3. Linux x86-64 (Docker): comparison ExCALI test 0 bad in all five classes; the multi-revolution stress sets have no `-4`.
 
 ## Plain-double f,g velocities; no OpenMP region for small batches (2026-11-08)
 
@@ -969,7 +969,7 @@ Results:
 - scalar broadcasting, invalid inputs and shape errors;
 - four threads calling 20,000-case batches concurrently: identical results.
 
-**MATLAB.** MATLAB R2026b, `build_solvers` then `test_excali_comparison` in the comparison repository, headless (`matlab -batch`): pass. That covers EXCALI's MEX routes, mixed truth 3004/3009 with 2 invalid, and 1- and 4-thread parity. MATLAB reaches EXCALI through that gateway; no separate EXCALI MEX was added.
+**MATLAB.** MATLAB R2026b, `build_solvers` then `test_excali_comparison` in the comparison repository, headless (`matlab -batch`): pass. That covers ExCALI's MEX routes, mixed truth 3004/3009 with 2 invalid, and 1- and 4-thread parity. MATLAB reaches ExCALI through that gateway; no separate ExCALI MEX was added.
 
 **Overhead** (Apple M1 Pro, gfortran 16, serial library, 100k zero-revolution cases with mu = 1, best of 7; machine shared with other jobs, so provisional):
 
@@ -981,7 +981,7 @@ Results:
 
 The C layer adds nothing measurable. Python's cost is per call, not per case: NumPy's address lookup alone is about 850 ns per array, and a batch call passes ten arrays. The `ndpointer` argument types were replaced by raw addresses with explicit checks, which took the per-call cost from 9.5 µs to 5.6 µs (single) and from 27 µs to 19 µs (batch of 1).
 
-Not done: a compiled extension module (nanobind or the C API) for lower per-call cost, and a separate EXCALI-only MEX gateway.
+Not done: a compiled extension module (nanobind or the C API) for lower per-call cost, and a separate ExCALI-only MEX gateway.
 
 ## Removals and a moved folder (2026-11-27)
 
@@ -995,7 +995,7 @@ Not done: a compiled extension module (nanobind or the C API) for lower per-call
 
   The 4% gain recorded earlier no longer holds.
 - **`excali_solve_all` removed (#25):** an `excali_one` loop over m returns the same results and is faster below about 5 revolutions; it was only 1.19× faster at N_max = 50. `excali_one`'s body is back inline, identical to its text before #25, so `excali_one_body.inc` is gone.
-- **Adapters moved:** the EXCALI v0/v1 adapters moved from `src/` to `adapters/`; `src/` now holds only the solver and the C shim.
+- **Adapters moved:** the ExCALI v0/v1 adapters moved from `src/` to `adapters/`; `src/` now holds only the solver and the C shim.
 - **README claims re-measured:**
   - `benchmark_mixed` on M1: 0.80× ivLam overall, 0.69–0.98× per class, 0.48× infeasible.
   - Maximum error lower than ivLam in every class except `hyperbolic_fast` (3.1e-15 vs 2.9e-15).
@@ -1015,14 +1015,14 @@ Not done: a compiled extension module (nanobind or the C API) for lower per-call
 - Cases above 10× the floor: zero_rev 27 → 29.
 - Velocity percentiles: unchanged.
 
-**Timing** (M1, OpenMP off, best of 3; the 60,266 zero-rev ellipses EXCALI v1 solves; ns per case):
+**Timing** (M1, OpenMP off, best of 3; the 60,266 zero-rev ellipses ExCALI v1 solves; ns per case):
 
 | | Single | Batch |
 |---|---|---|
-| EXCALI before | 159 | 138 |
-| EXCALI after | 147 | 125 |
-| EXCALI v1 serial kernel | 147–149 | 107 |
-| EXCALI v1 vector kernel | 151–153 | 91 |
+| ExCALI before | 159 | 138 |
+| ExCALI after | 147 | 125 |
+| ExCALI v1 serial kernel | 147–149 | 107 |
+| ExCALI v1 vector kernel | 151–153 | 91 |
 
 The rectangle stage alone went from 41 to 26 ns.
 
@@ -1047,14 +1047,14 @@ The rectangle stage alone went from 41 to 26 ns.
 
 **Timing** (M1 Pro, OpenMP off, best of 3; ns per case):
 
-60,266 zero-revolution ellipses EXCALI v1 solves (from the zero_rev truth set):
+60,266 zero-revolution ellipses ExCALI v1 solves (from the zero_rev truth set):
 
 | | Single | Batch |
 |---|---|---|
-| EXCALI before | 147 | 125 |
-| EXCALI after | 147 | 81 |
-| EXCALI v1 serial kernel | 149–153 | 108–111 |
-| EXCALI v1 vector kernel | 152–157 | 92–94 |
+| ExCALI before | 147 | 125 |
+| ExCALI after | 147 | 81 |
+| ExCALI v1 serial kernel | 149–153 | 108–111 |
+| ExCALI v1 vector kernel | 152–157 | 92–94 |
 
 Truth sets, batch (interleaved, best of 9 × 3):
 
@@ -1098,9 +1098,9 @@ Truth sets, batch (interleaved, best of 9 × 3):
 - **tau < -0.6:** these ellipses now take `lean_chunk` too, with the general path's starters (`tabe`; `long_d` below -0.9, which returns d = pi-v directly, so the starter now outputs the rectangle coordinate and the pi-v flag itself) and its 8-node Gauss-Legendre rule at R/4. Cases are packed into four lists: trig or X series, each with the easy or the 8-node rule.
 - **Starter arithmetic in vector loops:** `table_ve`'s arithmetic (the tau grid coordinate, both cubic Lagrange weight sets, both sides' cube roots, the final transform) now runs in vector loops; only the 16 table reads are scalar. The cube roots' bit estimate divides the bit pattern by 3 in double, since NEON has no 64-bit integer divide. This changes the estimate's last bits only; one Halley step follows, as before.
 
-**Timing**, M1 Pro. Comparison repository gateway (`lb_run`, as MATLAB calls it), one thread, best of 5 interleaved rounds × 2, ns per case. Baseline: comparison `main` with the 2026-11-28 EXCALI v1 (EXCALI #29), without #28.
+**Timing**, M1 Pro. Comparison repository gateway (`lb_run`, as MATLAB calls it), one thread, best of 5 interleaved rounds × 2, ns per case. Baseline: comparison `main` with the 2026-11-28 ExCALI v1 (ExCALI #29), without #28.
 
-| Set (cases) | EXCALI batch before → after | ivLam | v1 serial | v1 vector |
+| Set (cases) | ExCALI batch before → after | ivLam | v1 serial | v1 vector |
 |---|---|---|---|---|
 | zero_rev cases v1 solves (60,266) | 142.6 → 69.7 | 206 | 110–113 | 97 |
 | zero_rev (100,000) | 149.8 → 113.6 | 198–202 | 114–117 | 97–99 |
@@ -1108,7 +1108,7 @@ Truth sets, batch (interleaved, best of 9 × 3):
 | adversarial (4,771) | 166.1 → 160.4 | 138 | 107–108 | 92 |
 | multirev (10,000) | 183.6 → 186.8 | 268 | — | — |
 
-- **Solved cases:** v1 solves 60% of zero_rev, 55% of harness_mixed, 29% of adversarial and no multirev cases, at a maximum error of 0.69. ivLam solves 97% of zero_rev and 63% of adversarial. EXCALI solves all of them.
+- **Solved cases:** v1 solves 60% of zero_rev, 55% of harness_mixed, 29% of adversarial and no multirev cases, at a maximum error of 0.69. ivLam solves 97% of zero_rev and 63% of adversarial. ExCALI solves all of them.
 - **Multirev:** the change is noise. The scalar column, which runs the unchanged `excali_one`, moved by the same 5%.
 
 Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns: the current path (`solve_chunk` only), the first `lean_chunk` (tau >= -0.6), + tau < -0.6, + vectorized starter.
@@ -1128,7 +1128,7 @@ Harness's shuffled timing (`tdrv`, best of 9 × 4; ns per case, batch). Columns:
 - **Statuses and half flags:** identical to `excali_one` on every set (12 sets, about 370,000 cases).
 - **Quad velocity reference:** zero_rev p50/p90/p99 1.7/9.3/843 eps (`solve_chunk`: 1.7/9.1/841). Mean 117.8 eps (124.6). Differences go both ways (1,628 cases worse by over 2×, 1,521 better).
 - **Linux x86-64** (Docker gcc:14, emulated; outputs scored against the same quad reference): `lean_chunk` and `solve_chunk` agree in every percentile and in the mean (zero_rev mean 111.33/111.34 eps).
-- **CTest:** EXCALI 4/4 with and without OpenMP; OpenMP output bit-identical to serial. Comparison native suite: 9/9.
+- **CTest:** ExCALI 4/4 with and without OpenMP; OpenMP output bit-identical to serial. Comparison native suite: 9/9.
 
 ## Vectorized batch path for hyperbolas and the near-parabolic window (2026-11-30)
 
@@ -1296,10 +1296,10 @@ The source is about 95 lines shorter (`excali_solver.f90` 1,903 → 1,832, `exca
 
 ## Speed flags for the solver libraries (2026-12-02)
 
-`excali` and `excali_c` now build with `-fno-trapping-math -finline-limit=2000` added after `-fno-fast-math`. EXCALI v1 and v0 keep their flags. The comparison repository builds every solver with its own identical flags, so its numbers are unaffected.
+`excali` and `excali_c` now build with `-fno-trapping-math -finline-limit=2000` added after `-fno-fast-math`. ExCALI v1 and v0 keep their flags. The comparison repository builds every solver with its own identical flags, so its numbers are unaffected.
 
 Both flags keep IEEE results and the NaN checks:
-- `-fno-trapping-math` only lets the compiler speculate and if-convert around divisions and square roots. Floating-point exception flags may be raised speculatively, so don't run EXCALI with halting on floating-point exceptions enabled.
+- `-fno-trapping-math` only lets the compiler speculate and if-convert around divisions and square roots. Floating-point exception flags may be raised speculatively, so don't run ExCALI with halting on floating-point exceptions enabled.
 - `-finline-limit=2000` inlines the stage helpers (`rect_ratio`, `table_ve`, `sincos_half`, `rotate`) into the scalar path.
 
 **Timing** (Apple M1 Pro, gfortran 16, harness `tdrv`, ns per case, best of 5 interleaved rounds, single / batch):
@@ -1332,7 +1332,7 @@ Both flags keep IEEE results and the NaN checks:
 
 For hyperbolas with t/tp < 0.1, the large-w closed-form starter is within 1.3% of the singularity bound R, which is inside the easy rectangle's half-width R/64 = 1.56%. Over 2,000,000 random cases with t/tp in [0.05, 0.1] (geometry as in the stress test below) the largest offset was 1.29% of R, at t/tp -> 0.1; the earlier "1.1%" understated it. They now take the easy rectangle, as tabh hyperbolas already did: 4 Gauss-Lobatto points at R/64 instead of 8 Gauss-Legendre at R/8. This affects `excali_one` and `staged_block`, which handles these cases in the batch. It's a one-line change.
 
-The case came from a MATLAB run on the hard dataset: one third hyperbolic, e up to 10, anomaly sweeps up to 8. There, 42% of the hyperbolas have t/tp < 0.1, and EXCALI was 1.12–1.34× ivLam's time on them.
+The case came from a MATLAB run on the hard dataset: one third hyperbolic, e up to 10, anomaly sweeps up to 8. There, 42% of the hyperbolas have t/tp < 0.1, and ExCALI was 1.12–1.34× ivLam's time on them.
 
 **Timing** (M1 Pro, ns per case, best of 3 interleaved, single / batch):
 
@@ -1450,7 +1450,7 @@ Checks:
   times, up to 1,000 revolutions): 2 statuses change, both from 2 (low confidence)
   to 0. Velocity differences times sin(angle), the transfer plane's conditioning,
   stay below 3e-12 (3e-10 for hyperbolas).
-- Threaded batches are bit-identical to serial ones. EXCALI's own tests pass with and
+- Threaded batches are bit-identical to serial ones. ExCALI's own tests pass with and
   without OpenMP, and on Linux x86-64 (gcc:14, emulated), where 600,000 stress cases and
   five reference sets also match `main`'s statuses (one 2 -> 0).
 - Single and batch solves agree within 7e-12 on every set (status-2 exceptions at
@@ -1683,7 +1683,7 @@ The last row is the one failure to reach the rounding level. On the fastest long
 
 The derivatives are one scalar loop over each block and do not vectorize: they add 84 to 88 ns a case in a batch of 1,000. A single `excali_solve_jacobian` takes 105 to 111 ns more than `excali_one`. The dimensional plain solve, `excali_solve`, is not in the table because this program's figure for it varied between runs (101 to 175 ns; 101 to 154 in the comparison with the parent).
 
-**Agreement with ivLam** on the same cases: median 1e-15, 99th percentile 4e-12 to 3e-11; 2 to 25 cases of 30,000 per set differ by more than 1e-8. On the worst of each set, checked at 90 digits, the error is ivLam's (up to 5.8e-3 at 180.000006 degrees, where EXCALI's is 7e-10).
+**Agreement with ivLam** on the same cases: median 1e-15, 99th percentile 4e-12 to 3e-11; 2 to 25 cases of 30,000 per set differ by more than 1e-8. On the worst of each set, checked at 90 digits, the error is ivLam's (up to 5.8e-3 at 180.000006 degrees, where ExCALI's is 7e-10).
 
 ## Fast long-way hyperbolas (2026-12-29)
 
@@ -1759,7 +1759,7 @@ On Linux, `solve_case` compiles to the same instructions with and without the sh
 
 On the M1 Pro, the moved source is within 1% of the previous one, and the version with the shared formulas within about 1% of the moved source, as are second copies of both. The exception is `excali_solve` with `-O3`: its own code is unchanged, but its readings over 9 rounds scatter by a few percent; over 40 rounds (before 90 degrees) it is within 0.3%.
 
-## EXCALI v1 updated (2027-01-01)
+## ExCALI v1 updated (2027-01-01)
 
 The v1 source and its README are now the later `Exact_v2.2` version: regular contour rectangles are narrower (161 of width 0.5) and use 4 points instead of 10; the end rectangles near `z = 0` and `4*pi^2` keep 10. The previous source is in commit `0488cef`. The current solver (`src/`) is unchanged.
 
@@ -1772,7 +1772,7 @@ One million elliptic zero-revolution cases against quad-precision truth, one thr
 | `-DEXCALI_VECTOR` | previous | 2.24e-16 | 3.60e-13 | 2.09e-10 | 99.971% | 290 | 120.6 | 99.8 |
 | `-DEXCALI_VECTOR` | updated | 2.24e-16 | 3.64e-13 | 2.09e-10 | 99.971% | 290 | 106.8 | 84.0 |
 
-Timings of EXCALI v1 before this date used the previous source. CTest passes 5/5 with OpenMP on and off.
+Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5 with OpenMP on and off.
 
 ## Folders rearranged; threads in the Fortran library (2027-01-01)
 
@@ -1785,7 +1785,7 @@ Timings of EXCALI v1 before this date used the previous source. CTest passes 5/5
 | `python/test_excali.py` | `tests/test_excali_python.py` |
 | `docs/VALIDATION.md` | `docs/HISTORY.md`; `VALIDATION.md` is now a summary |
 
-**Build.** EXCALI v0 and v1 are built only with `-DEXCALI_BUILD_PREVIOUS=ON`. The build works inside another CMake project (`add_subdirectory`), which failed before because it looked for the v1 source in that project.
+**Build.** ExCALI v0 and v1 are built only with `-DEXCALI_BUILD_PREVIOUS=ON`. The build works inside another CMake project (`add_subdirectory`), which failed before because it looked for the v1 source in that project.
 
 **Threads.** The library `excali` was compiled without OpenMP, whatever `EXCALI_OPENMP` said, so `excali_batch` called from Fortran ran on one thread. The C library and the comparison repository's build were not affected. It now uses OpenMP; the new test `excali_threads` fails if it runs on one thread or if any bit differs from one thread. Time on an Apple M1 Pro (6P+2E), GNU Fortran 16.2, 100,000 mixed cases, ns per case, range over the runs, interleaved:
 

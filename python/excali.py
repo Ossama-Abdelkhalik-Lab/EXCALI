@@ -1,4 +1,4 @@
-"""Python interface to EXCALI through its C library (include/excali.h).
+"""Python interface to ExCALI through its C library (include/excali.h).
 
 ctypes and NumPy only. Arrays of 3-vectors are (n, 3) C-contiguous float64,
 the same bytes as the Fortran (3, n) arrays, so batches are passed without a
@@ -65,7 +65,7 @@ def load(path=None):
             lib = ctypes.CDLL(os.path.abspath(c))
             break
     else:
-        raise OSError(f"EXCALI C library not found; tried {cands}. Build it (cmake) or set EXCALI_LIBRARY.")
+        raise OSError(f"ExCALI C library not found; tried {cands}. Build it (cmake) or set EXCALI_LIBRARY.")
     # Raw addresses (c_void_p): ndpointer's per-argument checks cost
     # microseconds per call; the wrappers below validate shapes and dtypes.
     vp, ip = ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(EXCALI VERSION 0.1.0 LANGUAGES Fortran)
+project(ExCALI VERSION 0.1.0 LANGUAGES Fortran)
 if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-    message(FATAL_ERROR "EXCALI is built and tested with GNU Fortran only")
+    message(FATAL_ERROR "ExCALI is built and tested with GNU Fortran only")
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(excali_top_level ON)
@@ -10,7 +10,7 @@ else()
 endif()
 option(EXCALI_OPENMP "Solve large batches on several threads" ON)
 option(EXCALI_BUILD_TESTS "Build the tests and the example" ${excali_top_level})
-option(EXCALI_BUILD_PREVIOUS "Build the previous versions, EXCALI v0 and v1" OFF)
+option(EXCALI_BUILD_PREVIOUS "Build the previous versions, ExCALI v0 and v1" OFF)
 # Extra Fortran flags, appended after each library's own (-O3
 # -ffree-line-length-none -fno-fast-math). CMAKE_Fortran_FLAGS come first
 # on the command line, so -fno-fast-math silently resets any flag there that

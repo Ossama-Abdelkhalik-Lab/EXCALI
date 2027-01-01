@@ -1,6 +1,6 @@
 # Method
 
-How EXCALI solves Lambert's problem since 2026-12-29. The code is `src/excali_solver.f90`: `solve_case` (one case), `solve_block` (batches, the same formulas as vectorized loops), `near_minimum` and `nearly_closed`. Measured accuracy and times are in [VALIDATION.md](VALIDATION.md), and the dated record in [HISTORY.md](HISTORY.md).
+How ExCALI solves Lambert's problem since 2026-12-29. The code is `src/excali_solver.f90`: `solve_case` (one case), `solve_block` (batches, the same formulas as vectorized loops), `near_minimum` and `nearly_closed`. Measured accuracy and times are in [VALIDATION.md](VALIDATION.md), and the dated record in [HISTORY.md](HISTORY.md).
 
 ## 1. One equation for every conic
 
@@ -30,7 +30,7 @@ so `T'` and `T''` cost a few multiplications once `F` is known. `k2` is computed
 
 ## 2. The root from a rectangle of zero height
 
-`f = 1/(T-t)` has a simple pole at the root `r`, with residue `1/T'(r)`. EXCALI v1 integrates `f` and `v f` around a thin rectangle and takes the ratio. In the limit of zero height the ratio needs real arithmetic only. For any quadrature rule on `[c-L, c+L]`, let `Q[g']` be the exact integral of a derivative minus the rule's value. Then
+`f = 1/(T-t)` has a simple pole at the root `r`, with residue `1/T'(r)`. ExCALI v1 integrates `f` and `v f` around a thin rectangle and takes the ratio. In the limit of zero height the ratio needs real arithmetic only. For any quadrature rule on `[c-L, c+L]`, let `Q[g']` be the exact integral of a derivative minus the rule's value. Then
 
 ```
 root = c + Q[((x-c) f)']/Q[f'].                                                                  (2)
@@ -44,7 +44,7 @@ Q[((x-c)f)'] = (r-c) a Q[(1/(x-r))'] + Q[((x-c)h)'],    Q[f'] = a Q[(1/(x-r))'] 
 
 and the error of (2) is exactly `Q[((x-r)h)']/Q[f']`. The pole contributes nothing to it. Only the rule's error on the analytic remainder is left, which is tiny when the interval is small against the distance to the next singularity.
 
-**The rule.** EXCALI uses the trapezoidal rule with its end correction, which needs `f`, `f'` and `f''` at the two ends. In units of `L`,
+**The rule.** ExCALI uses the trapezoidal rule with its end correction, which needs `f`, `f'` and `f''` at the two ends. In units of `L`,
 
 ```
 Q[g'] = g(1) - g(-1) - (g'(1) + g'(-1)) + (g''(1) - g''(-1))/3 = (2/45) g^(5)(xi),
@@ -66,7 +66,7 @@ error = (2/45) L^6 g5(xi) T'(r)/W(z),    g5 the fifth derivative of (x-r)/(T-t).
 
 For a root well outside the interval, `W` falls as `-16/(3 z^6)`, so the error grows with the sixth power of the root's distance from the centre. If the starter is off by `d`, and `R_s` is the distance from the root to the next singularity, the error is of order `(d/R_s)^6 R_s`.
 
-EXCALI takes `L = R_s/512` and accepts `|root - c| <= 0.002 R_s`, about the half-width. Then (3) is of order `1e-17 R_s` or less, below rounding. In 36 test cases in 60-digit arithmetic, the true error was 46 to 99.7% of the largest value (3) allows, and at most `2.8e-18 R_s`.
+ExCALI takes `L = R_s/512` and accepts `|root - c| <= 0.002 R_s`, about the half-width. Then (3) is of order `1e-17 R_s` or less, below rounding. In 36 test cases in 60-digit arithmetic, the true error was 46 to 99.7% of the largest value (3) allows, and at most `2.8e-18 R_s`.
 
 A starter outside `0.002 R_s` but within 5% puts the first result within about `2e-8 R_s` of the root, so one more rectangle centred there finishes. This happens for a few cases at the edges of the tables. It is done at most once.
 

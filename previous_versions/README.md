@@ -1,6 +1,6 @@
-# Previous versions of EXCALI
+# Previous versions of ExCALI
 
-EXCALI v0 and v1, kept to compare the current solver with. You don't need this folder to use EXCALI. Both solve zero-revolution ellipses only.
+ExCALI v0 and v1, kept to compare the current solver with. You don't need this folder to use ExCALI. Both solve zero-revolution ellipses only.
 
 | Folder | Solver |
 |---|---|

@@ -1,4 +1,4 @@
-! Adapters only: the imported EXCALI v1 source (excali_v1.F90) is
+! Adapters only: the imported ExCALI v1 source (excali_v1.F90) is
 ! unchanged apart from its module name in the generated build copies.
 ! Its excali_solve takes one direction vector per problem (only the sign of
 ! (r1 x r2).H is used), so cases are passed as given, without rotation.
