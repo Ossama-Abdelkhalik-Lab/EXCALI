@@ -1807,7 +1807,7 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 
 ## Against ivLam on native Linux, and the inline flag (2027-01-01)
 
-Twenty GitHub machines: 14 x86-64 (AMD EPYC 7763, 9V45, 9V74; Intel Xeon 6975P-C, 8370C, 8573C) and 6 ARM64 (Neoverse N2), with GCC 13.3, 14.2, 14.4 and 16.2 and two processors each. [VALIDATION.md](VALIDATION.md) has the times.
+Twenty GitHub machines: 12 x86-64 (AMD EPYC 7763, 9V45, 9V74; Intel Xeon 6975P-C, 8370C, 8573C) and 8 ARM64 (Neoverse N2), with GCC 13.3, 14.2, 14.4 and 16.2 and two processors each. [VALIDATION.md](VALIDATION.md) has the times.
 
 **Method.** The comparison repository's build of both solvers, with one program (its branch `linux-ivlam-timing`). Random transfers rotated in 3-D, 20,000 of each kind, that both solvers solve to within 1e-6 of each other: ellipses, hyperbolas at 0.3 to 0.95 of the parabolic time, fast ones at 0.01 to 0.3 of it, and 1 to 10 revolutions. Best of 54 rounds in six runs that alternate between the builds. A second copy of the same program differs by 0.2% (median), 1.9% (95th percentile) and at most 4.2%.
 
