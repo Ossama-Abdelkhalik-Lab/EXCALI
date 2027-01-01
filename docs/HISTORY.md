@@ -1801,5 +1801,6 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 ## Name and license (2027-01-01)
 
 - **Name:** ExCALI in all text, including older entries of this file. The GitHub repository is renamed too; the old address redirects. File, module and routine names stay lower case (`excali_solver`), and build settings upper case (`EXCALI_OPENMP`).
-- **License:** GNU GPL, version 3 or later, as ivLam. The supplied v0 and v1 files are not covered.
+- **License:** GNU GPL, version 3 or later, as ivLam. The supplied v0 and v1 files are not covered. The authors are named in the README and the source files.
 - **Code:** only comments and message texts change.
+- **CI:** one job per system, with and without OpenMP in each. Of 120 macOS jobs in the 60 latest runs, the 79 that got a machine all passed and the others never started, because GitHub had no Mac free. A change now asks for one Mac instead of four, and jobs that never started are retried up to three times.
