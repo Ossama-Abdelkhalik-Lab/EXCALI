@@ -1,12 +1,12 @@
-! Adapters only: the imported ExCALI v1 source (excali_v1.F90) is
+! Adapters only: the solver is ExCALI v1.1, ExCALI-V1/solver/excali_v1_1.F90,
 ! unchanged apart from its module name in the generated build copies.
-! Its excali_solve takes one direction vector per problem (only the sign of
+! Its excali_v1_1 takes one direction vector per problem (only the sign of
 ! (r1 x r2).H is used), so cases are passed as given, without rotation.
 module excali_v1_adapter
    use iso_fortran_env, only: real64
    use ieee_arithmetic
-   use excali_v1_serial, only: serial_solve=>excali_solve, serial_init=>init_cache
-   use excali_v1_vector, only: vector_solve=>excali_solve, vector_init=>init_cache
+   use excali_v1_serial, only: serial_solve=>excali_v1_1, serial_init=>init_cache
+   use excali_v1_vector, only: vector_solve=>excali_v1_1, vector_init=>init_cache
    implicit none
    private
    integer,parameter::dp=real64

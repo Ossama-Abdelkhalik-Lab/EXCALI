@@ -1,4 +1,4 @@
-/* Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes
+/* Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes, Aimar Negrete
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* ExCALI C interface (src/excali_c.f90). Started from gfortran -fc-prototypes,
  * then edited by hand; keep the two in step.

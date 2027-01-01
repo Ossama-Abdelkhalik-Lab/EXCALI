@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: true   # ExCALI v1.1, for EXCALI_BUILD_PREVIOUS
       - name: Fortran compiler
         run: |
           if [ "$RUNNER_OS" = macOS ]; then

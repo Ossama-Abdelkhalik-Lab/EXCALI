@@ -1822,3 +1822,10 @@ Twenty GitHub machines: 12 x86-64 (AMD EPYC 7763, 9V45, 9V74; Intel Xeon 6975P-C
 It makes ivLam faster only on the Mac. There, ExCALI's single solves on the mixed set take 0.52 of ivLam's time without it and 0.58 with it. On Linux the comparison is the same either way.
 
 **AVX2** (`-march=x86-64-v3`) for both makes ExCALI's batches of 1,000 24 to 41% shorter and ExCALI's single solves 10% shorter to 1% longer. ivLam's single solves change by -5 to +1%.
+
+## Previous versions: v1.1 and the ExCALI-V1 submodule (2027-01-01)
+
+- **v1 and v1.1** now come from their own repository, [ExCALI-V1](https://github.com/Ossama-Abdelkhalik-Lab/ExCALI-V1), as the submodule `previous_versions/v1/ExCALI-V1`. The copied v1 file, its README and its change list are removed; they described a benchmark folder (`Exact_v2.2`) that was never here. The removed file and the repository's `excali_v1.F90` differ only in module and routine names.
+- **The library `excali_v1` builds v1.1** instead of v1, with the same calls. v1.1 has a finer guess table and better rectangles near 360 degrees. In ExCALI-V1's benchmark (1,000,000 problems per set, Apple M1 Pro, serial build) the 99.9% error falls from 2.9e-11 to 4.5e-14 above 355 degrees, and from 3.6e-13 to 7.6e-14 on the general set. The worst error at eccentricities of 0.85 to 0.999 falls from 0.12 to 3.5e-9. Batches take about the same time, single solves 4 to 11% longer.
+- **License and authors:** Aimar Negrete is added to the authors, and the license now covers v0, v1 and v1.1 too.
+- The current solver is unchanged.
