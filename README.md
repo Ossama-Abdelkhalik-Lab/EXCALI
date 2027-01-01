@@ -173,9 +173,13 @@ The rule is exact through cubic `g'`. The truncation error of the root grows wit
 
 **Velocities** come from radial and transverse components written without cancellation, or from Lagrange `f, g` where those are better conditioned (near the parabola and near the shortest short-way times).
 
+## Authors
+
+Matthew Staber, Ossama Abdelkhalik, Laila Yahya and David Tuck Forbes, Department of Aerospace Engineering, Iowa State University, Ames, Iowa.
+
 ## License
 
-Copyright (C) 2026-2027 the ExCALI authors. ExCALI is free software under the GNU General Public License, version 3 or (at your option) any later version, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
+Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes. ExCALI is free software under the GNU General Public License, version 3 or (at your option) any later version, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
 
 The supplied files in `previous_versions/` are not covered: `v0/excali_v0.F90` and `v1/excali_v1.F90`, `README.md` and `CHANGES.txt`. They came without a license.
 

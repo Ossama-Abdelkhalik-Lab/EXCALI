@@ -1,18 +1,26 @@
+# One job per system, each testing with and without OpenMP. GitHub often has
+# no Mac free and then drops the job, so this asks for one Mac per change:
+# branches are tested through their pull request, and main after a merge.
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: ${{ matrix.os }} (OpenMP ${{ matrix.openmp }})
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        openmp: [ON, OFF]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Fortran compiler
@@ -24,11 +32,16 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq gfortran cmake; fc=gfortran
           fi
           echo "FC=$fc" >> "$GITHUB_ENV"; "$fc" --version | head -1; uname -m
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEXCALI_OPENMP=${{ matrix.openmp }} -DEXCALI_BUILD_PREVIOUS=ON
-      - name: Build
-        run: cmake --build build -j
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
-      - name: Example
-        run: ./build/excali_example
+      - name: With OpenMP
+        run: |
+          cmake -S . -B build_on -DCMAKE_BUILD_TYPE=Release -DEXCALI_OPENMP=ON -DEXCALI_BUILD_PREVIOUS=ON
+          cmake --build build_on -j
+          ctest --test-dir build_on --output-on-failure
+          ./build_on/excali_example
+      - name: Without OpenMP
+        if: success() || failure()
+        run: |
+          cmake -S . -B build_off -DCMAKE_BUILD_TYPE=Release -DEXCALI_OPENMP=OFF -DEXCALI_BUILD_PREVIOUS=ON
+          cmake --build build_off -j
+          ctest --test-dir build_off --output-on-failure
+          ./build_off/excali_example

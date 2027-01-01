@@ -1,4 +1,4 @@
-! Copyright (C) 2026-2027 the ExCALI authors
+! Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! C interface to ExCALI (bind(C)). Arrays of 3-vectors are column-major
 ! (3,n): the same bytes as a C array double[n][3] or a C-contiguous NumPy
