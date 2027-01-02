@@ -1893,3 +1893,8 @@ The first tagged version, `v2.0.0`. The solver source is the same as in the entr
 
 - `METHOD.md` said that any starter within 5% gets a second rectangle. The short-time side of zero revolutions has none; the text now says so, with the count from a stress run.
 - The same source was checked by `studies/run_studies.sh` in Lamberts-Comparison (Apple M1 Pro, GNU Fortran 16.2): 200,000 transfers of ten kinds and 2,000,000 stress cases against quad-precision references, with no valid case rejected and no wrong status.
+
+## Authors, and current numbers in the documents (2027-01-02)
+
+- **Authors.** ExCALI: Matthew Staber, Laila Yahya, David Tuck Forbes, Ossama Abdelkhalik. v1 and v1.1: Laila Yahya, David Tuck Forbes, Matthew Staber, Ossama Abdelkhalik. v0: Ossama Abdelkhalik, Aimar Negrete. This replaces the list of 2027-01-01. In the source files only the copyright line changes, so accuracy and timing don't.
+- `VALIDATION.md` has the results of version 2.0.0, and the README no longer repeats older timings.

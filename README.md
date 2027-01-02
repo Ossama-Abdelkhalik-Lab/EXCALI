@@ -2,7 +2,9 @@
 
 **Ex**act **C**auchy-**A**nalytic **L**ambert **I**ntegration. A Fortran Lambert solver using the zero-height limit of a thin rectangular contour integral (one real-axis quadrature per solve), with elliptic, parabolic, hyperbolic and multiple-revolution coverage. The previous versions, ExCALI v0, v1 and v1.1, are kept in [`previous_versions/`](previous_versions/README.md).
 
-The solver is a **new implementation of ExCALI v1's thin-rectangle ratio**. It takes the rectangle's zero-height limit, which needs only real arithmetic, and adds stable conic coordinates. Compiled-in starter tables (like ExCALI v1's guess table, but covering ellipses, hyperbolas and multiple revolutions) put almost every root close enough that one small rectangle is final, with no Newton polish. Every case takes this one method (below). Two kinds need a step before it: near a minimum time a first rectangle finds the minimum, and transfers that end almost where they started have a closed-form starter that a wider rectangle refines. There is no starter search, bracketing or open-ended iteration. It does not call the confluent contour solver, ivLam, Izzo or Gooding. On the comparison repository's mixed benchmark (`benchmark_mixed`, Apple M1 Pro, 2026-12-22), single solves take 0.53 times ivLam's time per transfer overall (0.34–0.63 per class; 1.11 on infeasible revolution counts), with a lower maximum error than ivLam in every class. Timings depend on the platform: on a Linux x86-64 runner the per-class ratios have differed; see the [validation](docs/VALIDATION.md) record. It is portable standard Fortran; CI covers Linux x86-64, Linux ARM64 and macOS.
+The solver keeps ExCALI v1's thin contour rectangle and takes its zero-height limit, which needs only real arithmetic. Compiled-in tables put the first guess so close that one small rectangle is final: no iteration and no Newton step. Two kinds of transfer need a step before it: near a minimum time a first rectangle finds the minimum, and transfers that end almost where they started have a closed-form guess that a wider rectangle refines. It is portable standard Fortran, tested on Linux x86-64, Linux ARM64 and macOS.
+
+On an Apple M1 Pro an ordinary transfer takes about 0.1 µs in single calls, half of ivLam's time, and 0.05 µs in batches. Near a minimum time and for almost closed transfers with full revolutions it is slower than ivLam. [docs/VALIDATION.md](docs/VALIDATION.md) has the accuracy, the times on other processors and the limits.
 
 ## Files
 
@@ -18,7 +20,7 @@ The solver is a **new implementation of ExCALI v1's thin-rectangle ratio**. It t
 | `docs/VALIDATION.md` | accuracy, speed and limits |
 | `docs/HISTORY.md` | dated record of every change and its measurements |
 | `previous_versions/` | ExCALI v0, and v1 and v1.1 as a submodule; not needed to use ExCALI |
-| `LICENSE` | GNU GPL, version 3 (used as version 3 or later) |
+| `LICENSE` | GNU General Public License, version 3 |
 
 ## Build and test
 
@@ -70,7 +72,6 @@ call excali_solve(r1, r2, tof, mu, direction, revolutions, branch, v1, v2, statu
 |---:|---|
 | 0 | Converged solution |
 | 1 | Coalesced multi-revolution roots at minimum time |
-| 2 | No longer returned (until 2026-12: solved, low confidence) |
 | 5 | Time below the requested multi-revolution minimum |
 | -1 | Invalid inputs |
 | -2 | Degenerate geometry or missing/invalid antipodal plane |
@@ -153,7 +154,7 @@ A starter `c` lies within `2e-3` of `R_s`, the distance to the next singularity.
 Q[g'] = g(1) - g(-1) - (g'(1) + g'(-1)) + (g''(1) - g''(-1))/3      (in units of L)
 ```
 
-The rule is exact through cubic `g'`. The truncation error of the root grows with the sixth power of the root's distance from the centre and stays below 1e-16 of `R_s` inside `2e-3`. `T` is never evaluated at the root, where `f` is infinite. A root farther out than that (a few starters at the edges of the tables) gets one more rectangle, centred on the first one's result; beyond 5% of `R_s` the case is refused, which no test case does.
+The rule is exact through cubic `g'`. The truncation error of the root grows with the sixth power of the root's distance from the centre and stays below 1e-16 of `R_s` inside `2e-3`. `T` is never evaluated at the root, where `f` is infinite. For long times and whole revolutions, a root farther out than that (a few starters at the edges of the tables) gets one more rectangle, centred on the first one's result. Any other root outside `2e-3` is refused (status -4), which no test case is.
 
 **Starters** (`tools/gen_starters.py` documents the tables, single precision with cubic interpolation):
 
@@ -175,13 +176,13 @@ The rule is exact through cubic `g'`. The truncation error of the root grows wit
 
 ## Authors
 
-Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes and Aimar Negrete. Developed at the Department of Aerospace Engineering, Iowa State University, Ames, Iowa.
+Matthew Staber, Laila Yahya, David Tuck Forbes and Ossama Abdelkhalik. Developed at the Department of Aerospace Engineering, Iowa State University, Ames, Iowa.
 
 ## License
 
-Copyright (C) 2026-2027 Matthew Staber, Ossama Abdelkhalik, Laila Yahya, David Tuck Forbes, Aimar Negrete. ExCALI is free software under the GNU General Public License, version 3 or (at your option) any later version, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
+Copyright (C) 2026-2027 Matthew Staber, Laila Yahya, David Tuck Forbes, Ossama Abdelkhalik. ExCALI is free software under the GNU General Public License, version 3 or later, the license ivLam uses. It comes without any warranty. See [LICENSE](LICENSE).
 
-The previous versions (v0, v1 and v1.1) have the same authors and license.
+The previous versions have the same license and their own [authors](previous_versions/README.md#authors).
 
 ## Development
 
