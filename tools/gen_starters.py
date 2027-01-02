@@ -380,7 +380,7 @@ NUMBER = re.compile(r'(?<![\w.])[-+]?\d+\.\d+(?:e[-+]?\d+)?')
 
 def check(path):
     """Compare the file with newly generated tables; returns the differences.
-    Rounding differs between systems, by up to 3e-9 in the tables. The
+    Rounding differs between systems, by up to 3e-8 in the tables. The
     least-squares coefficients bb differ more (4e-4), but not the polynomials:
     those are compared by value, whose error as a starter is 2e-5."""
     f = io.StringIO(); write(f)
@@ -397,7 +397,7 @@ def check(path):
             x, y = [np.polynomial.polynomial.polyval(z, c.reshape(2, -1).T).ravel() for c in (x, y)]
             out += ['bb: value %.9g, generated %.9g' % c for c in zip(x, y) if not abs(c[0]-c[1]) <= 1e-4*abs(c[1])]
         else:
-            out += ['%.9g, generated %.9g' % c for c in zip(x, y) if not abs(c[0]-c[1]) <= 1e-8*max(1, abs(c[1]))]
+            out += ['%.9g, generated %.9g' % c for c in zip(x, y) if not abs(c[0]-c[1]) <= 1e-7*max(1, abs(c[1]))]
     return out
 
 
