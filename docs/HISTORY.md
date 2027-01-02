@@ -1809,7 +1809,7 @@ Timings of ExCALI v1 before this date used the previous source. CTest passes 5/5
 
 Twenty GitHub machines: 12 x86-64 (AMD EPYC 7763, 9V45, 9V74; Intel Xeon 6975P-C, 8370C, 8573C) and 8 ARM64 (Neoverse N2), with GCC 13.3, 14.2, 14.4 and 16.2 and two processors each. [VALIDATION.md](VALIDATION.md) has the times.
 
-**Method.** The comparison repository's build of both solvers, with one program (its branch `linux-ivlam-timing`). Random transfers rotated in 3-D, 20,000 of each kind, that both solvers solve to within 1e-6 of each other: ellipses, hyperbolas at 0.3 to 0.95 of the parabolic time, fast ones at 0.01 to 0.3 of it, and 1 to 10 revolutions. Best of 54 rounds in six runs that alternate between the builds. A second copy of the same program differs by 0.2% (median), 1.9% (95th percentile) and at most 4.2%.
+**Method.** The comparison repository's build of both solvers, with one timing program, run from a test branch that has since been removed (last commit `802c6f2`). Random transfers rotated in 3-D, 20,000 of each kind, that both solvers solve to within 1e-6 of each other: ellipses, hyperbolas at 0.3 to 0.95 of the parabolic time, fast ones at 0.01 to 0.3 of it, and 1 to 10 revolutions. Best of 54 rounds in six runs that alternate between the builds. A second copy of the same program differs by 0.2% (median), 1.9% (95th percentile) and at most 4.2%.
 
 **The flag `-finline-limit=2000`** for both solvers, change of the time of single solves, median over the kinds:
 
@@ -1829,3 +1829,4 @@ It makes ivLam faster only on the Mac. There, ExCALI's single solves on the mixe
 - **The library `excali_v1` builds v1.1** instead of v1, with the same calls. v1.1 has a finer guess table and better rectangles near 360 degrees. In ExCALI-V1's benchmark (1,000,000 problems per set, Apple M1 Pro, serial build) the 99.9% error falls from 2.9e-11 to 4.5e-14 above 355 degrees, and from 3.6e-13 to 7.6e-14 on the general set. The worst error at eccentricities of 0.85 to 0.999 falls from 0.12 to 3.5e-9. Batches take about the same time, single solves 4 to 11% longer.
 - **License and authors:** Aimar Negrete is added to the authors, and the license now covers v0, v1 and v1.1 too.
 - The current solver is unchanged.
+- **Later the same day,** the submodule moved to ExCALI-V1 `dcef1de`. Only its documents changed: a description of the method, and a README that says why to use v1.1. On some short arcs with long flight times v1 returns wrong velocities without a warning; of 250,000 arcs under 5 degrees, 687 were outside the tolerance with v1 and none with v1.1.
