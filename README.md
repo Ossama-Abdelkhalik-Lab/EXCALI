@@ -46,7 +46,7 @@ target_link_libraries(my_program PRIVATE excali)
 | `EXCALI_EXTRA_FLAGS` | empty | Fortran flags appended after the libraries' own |
 
 - **Flags.** With GNU Fortran, the libraries build with `-O3 -ffree-line-length-none -fno-fast-math -fno-trapping-math -finline-limit=2000`. The last two keep IEEE results and make single solves up to 5% and batches up to 7% faster. With `ifx` they build with `-O3 -fp-model=precise -no-ftz`.
-- **AVX2.** On x86-64, `-DEXCALI_EXTRA_FLAGS=-march=x86-64-v3` makes batches 1.3 to 1.7 times as fast where the compiler targets plain x86-64 by default. With GNU Fortran it also fuses multiply-adds, which keeps the last digits near 180 degrees ([limits](docs/VALIDATION.md#limits)).
+- **AVX2.** On x86-64, `-DEXCALI_EXTRA_FLAGS=-march=x86-64-v3` makes batches 1.3 to 1.7 times as fast where the compiler targets plain x86-64 by default.
 - **`CMAKE_Fortran_FLAGS`** come before the libraries' flags, so `-fno-fast-math` silently resets any that fast-math controls (such as `-fno-trapping-math`). Use `EXCALI_EXTRA_FLAGS` for those.
 
 ## API

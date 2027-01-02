@@ -253,6 +253,9 @@ contains
    c(1)=r1(2)*e1(3)-r1(3)*e1(2);c(2)=r1(3)*e1(1)-r1(1)*e1(3);c(3)=r1(1)*e1(2)-r1(2)*e1(1)
    if(present(plane))c=plane
    cc=c(1)*c(1)+c(2)*c(2)+c(3)*c(3);nn=n1*n2;rr=n1+n2
+   if(cc<.003_dp*(nn*nn).and..not.present(plane))then           ! within 3 degrees of 0 or 180
+    c=small_cross(r1,r2,d/(n1*n1));cc=c(1)*c(1)+c(2)*c(2)+c(3)*c(3)
+   endif
    if(d>=0)then
     a2=nn+d;b2=cc/a2
    else
@@ -1045,7 +1048,7 @@ contains
    integer(int64)::ix,ie
    integer::nl,na,nm,nh,i,j,l,k,h,ii
    real(dp),dimension(nb,2)::ef,ed,es,ga,gb,gc
-   real(dp)::n1,n2,d,dx,dy,dz,ex,ey,ez,p,q,r,z,w,y,sh,ch,sn,cn,f,f1,f2,f3,y1,y2,g,g1,g2,g3,e,is,iq,q1,q2,cs,sig,span,hl,i1,d1
+   real(dp)::n1,n2,d,dx,dy,dz,ex,ey,ez,p,q,r,z,w,y,sh,ch,sn,cn,f,f1,f2,f3,y1,y2,g,g1,g2,g3,e,is,iq,q1,q2,cs,sig,span,hl,i1,d1,c(3)
    real(real32)::m1,wa(4,nb),wb(4,nb),r4(4,nb),r5(4,nb)
    integer::ka(nb),kb(nb)
    ! 1. Geometry: r1 x r2 from r2 without its part along r1; A**2 = N+D and
@@ -1064,6 +1067,14 @@ contains
     rr(i)=n1+n2;dxx(i)=dx;dyy(i)=dy;dzz(i)=dz;sd(i)=dx*dx+dy*dy+dz*dz
     dr(i)=(dx*(r1(1,i)+r2(1,i))+dy*(r1(2,i)+r2(2,i))+dz*(r1(3,i)+r2(3,i)))
     ir1(i)=1/n1;ir2(i)=1/n2;rn1(i)=n1;rn2(i)=n2
+   enddo
+   k=0                                                         ! listed without a branch
+   do i=1,n
+    il(k+1)=i;k=k+merge(1,0,cc(i)<.003_dp*(nn(i)*nn(i)))
+   enddo
+   do l=1,k                                                    ! within 3 degrees of 0 or 180
+    i=il(l);c=small_cross(r1(:,i),r2(:,i),sg(i)/(rn1(i)*rn1(i)))
+    cx(i)=c(1);cy(i)=c(2);cz(i)=c(3);cc(i)=c(1)*c(1)+c(2)*c(2)+c(3)*c(3);qq(i)=cc(i)/pp(i)
    enddo
    do i=1,n
     a2(i)=merge(pp(i),qq(i),sg(i)>=0);b2(i)=merge(qq(i),pp(i),sg(i)>=0)
@@ -1675,6 +1686,28 @@ contains
       else
          k=huge(k)
       endif
+   end function
+
+   ! r1 x r2 as r1 x (r2-p*r1), p = (r1.r2)/r1**2, for nearly collinear r1 and r2: p*r1 cancels
+   ! most of r2. Factors of half length make the products exact, and subtracting them one by
+   ! one keeps the differences exact, with or without fused multiply-adds.
+   pure function small_cross(r1,r2,p) result(c)
+   real(dp),intent(in)::r1(3),r2(3),p
+   real(dp)::c(3),e(3),h(3),l(3),ph,pl
+   h=upper_half(r1);l=r1-h;ph=upper_half(p);pl=p-ph
+   e=(((r2-ph*h)-ph*l)-pl*h)-pl*l
+   c(1)=r1(2)*e(3)-r1(3)*e(2);c(2)=r1(3)*e(1)-r1(1)*e(3);c(3)=r1(1)*e(2)-r1(2)*e(1)
+   end function
+
+   ! x without the lower half of its significand. By its bits: a compiler may fuse the usual
+   ! multiplication by 2**27+1, and the halves are then not exact.
+   elemental real(dp) function upper_half(x) result(h)
+   real(dp),intent(in)::x
+   if(ieee64)then
+    h=transfer(iand(transfer(x,0_int64),not(134217727_int64)),h)    ! 27 of the 53 bits cleared
+   else
+    h=134217729._dp*x;h=h-(h-x)
+   endif
    end function
 
    pure function cross(u,v) result(w)

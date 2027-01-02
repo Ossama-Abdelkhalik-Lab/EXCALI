@@ -96,8 +96,7 @@ With ifx, ExCALI's single solves take 0.61 to 0.73 of ivLam's time, and batches 
 ## Limits
 
 - **Near a minimum time** of a multi-revolution transfer the problem itself is ill-conditioned. In the worst cases checked, the error is up to 3.2 times the change of the exact answer when every input moves by one unit in the last place.
-- **Endpoints 180 degrees apart** need a transfer plane (`plane_normal`). Very close to 180 degrees, the velocities are as uncertain as the plane that the two positions define.
-- **Without fused multiply-add** (ifx as built here, and GNU Fortran for plain x86-64), digits are lost near 180 degrees. Within 0.01 rad, the relative error is 9e-14 (median) and 6e-11 (worst of 20,000), instead of 3e-16 and 2e-15. ivLam's worst there is 1e-9. Elsewhere the median changes by less than 10%.
+- **Endpoints 180 degrees apart** need a transfer plane (`plane_normal`). Very close to 180 degrees, the velocities are as uncertain as the plane that the two positions define. For the positions as given, the error stays near 2e-15 down to 1e-12 rad, with or without fused multiply-add.
 - **Endpoints in the same direction** have no unique transfer plane and are not solved.
 - **Derivatives** are infinite at a minimum time and large near it.
 - **Compilers:** GNU Fortran, and Intel's ifx on Linux, are tested.
