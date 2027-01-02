@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(ExCALI VERSION 0.1.0 LANGUAGES Fortran)
-if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-    message(FATAL_ERROR "ExCALI is built and tested with GNU Fortran only")
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+    set(EXCALI_BASE_FLAGS -ffree-line-length-none -fno-fast-math)
+elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM" AND UNIX)
+    # By default ifx may reorder sums, assume there are no NaNs and flush tiny
+    # numbers to zero. The solver relies on the order and on its NaN checks.
+    set(EXCALI_BASE_FLAGS -fp-model=precise -no-ftz)
+else()
+    message(FATAL_ERROR "ExCALI is built and tested with GNU Fortran, and with Intel's ifx on Linux")
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(excali_top_level ON)
@@ -11,8 +17,8 @@ endif()
 option(EXCALI_OPENMP "Solve large batches on several threads" ON)
 option(EXCALI_BUILD_TESTS "Build the tests and the example" ${excali_top_level})
 option(EXCALI_BUILD_PREVIOUS "Build the previous versions, ExCALI v0 and v1.1" OFF)
-# Extra Fortran flags, appended after each library's own (-O3
-# -ffree-line-length-none -fno-fast-math). CMAKE_Fortran_FLAGS come first
+# Extra Fortran flags, appended after each library's own (-O3 and
+# EXCALI_BASE_FLAGS). CMAKE_Fortran_FLAGS come first
 # on the command line, so -fno-fast-math silently resets any flag there that
 # -ffast-math controls (e.g. -fno-trapping-math); pass such flags here.
 set(EXCALI_EXTRA_FLAGS "" CACHE STRING "Fortran flags appended after every library's own")
@@ -22,7 +28,9 @@ separate_arguments(EXCALI_EXTRA_FLAGS_LIST NATIVE_COMMAND "${EXCALI_EXTRA_FLAGS}
 # if-converted (floating-point exception flags may be raised speculatively),
 # -finline-limit=2000 inlines the stage helpers. Measured in docs/HISTORY.md
 # (2026-12-02). EXCALI_EXTRA_FLAGS comes after and can undo them.
-set(EXCALI_SPEED_FLAGS -fno-trapping-math -finline-limit=2000)
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+    set(EXCALI_SPEED_FLAGS -fno-trapping-math -finline-limit=2000)
+endif()
 if(EXCALI_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS Fortran)
 endif()
@@ -37,7 +45,7 @@ foreach(lib excali excali_c)
     file(MAKE_DIRECTORY "${modules}")
     set_target_properties(${lib} PROPERTIES Fortran_MODULE_DIRECTORY "${modules}")
     target_include_directories(${lib} PUBLIC "${modules}")
-    target_compile_options(${lib} PRIVATE -O3 -ffree-line-length-none -fno-fast-math
+    target_compile_options(${lib} PRIVATE -O3 ${EXCALI_BASE_FLAGS}
         ${EXCALI_SPEED_FLAGS} ${EXCALI_EXTRA_FLAGS_LIST})
     if(EXCALI_OPENMP)
         target_link_libraries(${lib} PRIVATE OpenMP::OpenMP_Fortran)
