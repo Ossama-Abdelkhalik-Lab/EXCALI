@@ -30,3 +30,10 @@ This builds two libraries, `excali_v0` and `excali_v1`. The second contains v1.1
 - Status -6 means more than zero revolutions, -4 that the solver found no answer (for example a hyperbola), and 0 that it returned one. The adapters don't check how accurate an answer is.
 
 The solver files are kept as received. The adapters and tests beside them were written for this repository.
+
+## Authors
+
+- **v0:** Ossama Abdelkhalik and Aimar Negrete.
+- **v1 and v1.1:** Laila Yahya, David Tuck Forbes, Matthew Staber and Ossama Abdelkhalik.
+
+All are free software under the GNU General Public License, version 3 or later, like ExCALI.

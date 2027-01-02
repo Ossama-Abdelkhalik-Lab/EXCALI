@@ -1,10 +1,10 @@
 # Validation
 
-Accuracy, speed and limits of the current solver. [HISTORY.md](HISTORY.md) has the dated record behind each number. Unless noted: Apple M1 Pro, GNU Fortran 16.2, one thread.
+Accuracy, speed and limits of ExCALI 2.0.0. [HISTORY.md](HISTORY.md) has the dated record behind each number. Unless noted: Apple M1 Pro, GNU Fortran 16.2, one thread.
 
 ## Against ivLam
 
-Three sets of one million random cases from [Lamberts-Comparison](https://github.com/Ossama-Abdelkhalik-Lab/Lamberts-Comparison), run on 2026-12-30. Both solvers are built with the same flags (`-O3 -fno-fast-math`) and return velocities only. A case passes if both velocity errors are at most `1e-10 + 1e-10*|v|`.
+Three sets of one million random cases from [Lamberts-Comparison](https://github.com/Ossama-Abdelkhalik-Lab/Lamberts-Comparison), run on 2027-01-02. Both solvers are built with the same flags (`-O3 -fno-fast-math`) and return velocities only. A case passes if both velocity errors are at most `1e-10 + 1e-10*|v|`.
 
 | Set | Cases | ExCALI passed | ivLam passed | ExCALI max error | ivLam max error |
 |---|---|---:|---:|---:|---:|
@@ -18,24 +18,30 @@ Time per case, in ns:
 
 | Set | ExCALI single | ivLam single | ExCALI batch | ExCALI batch, 6 threads | ivLam, 6 threads |
 |---|---:|---:|---:|---:|---:|
-| easy | 98 | 209 | 45 | 8.1 | 45 |
-| hard | 121 | 238 | 60 | 10.7 | 48 |
-| widest | 112 | 225 | 56 | 10.2 | 47 |
+| easy | 97 | 203 | 44 | 8.2 | 43 |
+| hard | 123 | 233 | 60 | 10.9 | 47 |
+| widest | 114 | 222 | 57 | 11.4 | 51 |
 
 ivLam is called case by case and has no vectorized batch here. The batch columns use all cases in one call.
 
-## Accuracy against quad precision
+## By kind of transfer
 
-Relative velocity error in units of 2^-52, single solves:
+Relative velocity error against quad-precision solutions, 20,000 random transfers of each kind (2027-01-02), and time per single solve. `studies/run_studies.sh` in Lamberts-Comparison repeats this.
 
-| Set | Cases | median | 99% | 99.9% | max |
-|---|---:|---:|---:|---:|---:|
-| no full revolution | 100,000 | 0.95 | 12.2 | 58 | 552 |
-| multiple revolutions | 10,000 | 1.47 | 57.8 | 754 | 4,718 |
-| mixed | 24,000 | 0.95 | 12.8 | 83 | 955 |
-| adversarial | 4,771 | 0.95 | 23.9 | 90 | 152 |
+| Kind | ExCALI median | ExCALI max | ivLam max | ivLam rejects | ExCALI ns | ivLam ns |
+|---|---:|---:|---:|---:|---:|---:|
+| ellipse | 2.6e-16 | 1.3e-14 | 4.6e-11 | 0 | 97 | 182 |
+| hyperbola | 2.3e-16 | 2.7e-15 | 3.9e-13 | 0 | 100 | 188 |
+| fast hyperbola | 2.0e-16 | 1.1e-15 | 1.2e-12 | 0 | 99 | 181 |
+| near parabola | 2.8e-16 | 2.9e-15 | 3.2e-12 | 0 | 86 | 172 |
+| 1 to 20 revolutions | 2.6e-16 | 1.5e-14 | 5.8e-12 | 0 | 134 | 260 |
+| near minimum time | 3.7e-13 | 1.4e-8 | 4.1e-11 | 9,116 | 241 | 201 |
+| short arc | 2.0e-16 | 7.1e-14 | 5.0e-14 | 0 | 95 | 178 |
+| near 180 degrees | 3.1e-16 | 2.2e-15 | 7.9e-4 | 0 | 111 | 162 |
+| near 360 degrees | 2.1e-16 | 6.1e-14 | 1.4e-9 | 15 | 220 | 321 |
+| almost closed with full revolutions | 2.1e-16 | 5.6e-14 | 8.1e-10 | 13 | 486 | 271 |
 
-These are from 2026-12-29, just before a last correction to fast long-way hyperbolas.
+ExCALI rejects none. Batches take 41 to 55 ns per case for the kinds that need only the tables. A batch solves most cases near a minimum time, near 360 degrees and almost closed one by one, so those take about as long as single solves. In a further 2,000,000 random stress cases no status is wrong.
 
 ## Velocity derivatives
 
@@ -95,7 +101,7 @@ With ifx, ExCALI's single solves take 0.61 to 0.73 of ivLam's time, and batches 
 
 ## Limits
 
-- **Near a minimum time** of a multi-revolution transfer the problem itself is ill-conditioned. In the worst cases checked, the error is up to 3.2 times the change of the exact answer when every input moves by one unit in the last place.
+- **Near a minimum time** of a multi-revolution transfer the problem itself is ill-conditioned. In the worst cases checked, the error is up to 3.2 times the change of the exact answer when every input moves by one unit in the last place. Within `1e-10` (relative) of the minimum time, 3% of the velocities miss the `1e-10` tolerance; the largest error found is 2.6e-8.
 - **Endpoints 180 degrees apart** need a transfer plane (`plane_normal`). Very close to 180 degrees, the velocities are as uncertain as the plane that the two positions define. For the positions as given, the error stays near 2e-15 down to 1e-12 rad, with or without fused multiply-add.
 - **Endpoints in the same direction** have no unique transfer plane and are not solved.
 - **Derivatives** are infinite at a minimum time and large near it.
