@@ -76,14 +76,32 @@ ExCALI's time divided by ivLam's, lowest to highest over all machines and kinds 
 | single solves with derivatives | 0.69-0.76 | 0.68-0.79 | 0.69-0.72 |
 | batches of 1,000 with derivatives | 0.45-0.50 | 0.38-0.48 | 0.59-0.60 |
 
+### Intel's ifx
+
+ifx 2026.3 and GNU Fortran 15.2 on the same GitHub machines (2027-01-01), in ns per case on the same mix of transfers, with the same instruction set for both:
+
+| Processor | Instructions | Compiler | ExCALI single | ivLam single | ExCALI batch |
+|---|---|---|---:|---:|---:|
+| AMD EPYC 7763 | x86-64 | GNU | 201 | 280 | 105 |
+| | | ifx | 190 | 285 | 93 |
+| | AVX2 | GNU | 190 | 283 | 73 |
+| | | ifx | 184 | 268 | 64 |
+| AMD EPYC 9V45 | x86-64 | GNU | 116 | 175 | 62 |
+| | | ifx | 115 | 176 | 53 |
+| | AVX2 | GNU | 112 | 180 | 42 |
+| | | ifx | 109 | 169 | 36 |
+
+With ifx, ExCALI's single solves take 0.61 to 0.73 of ivLam's time, and batches 0.19 to 0.33. With either compiler, ExCALI solves all 160,000 test cases within the tolerance.
+
 ## Limits
 
 - **Near a minimum time** of a multi-revolution transfer the problem itself is ill-conditioned. In the worst cases checked, the error is up to 3.2 times the change of the exact answer when every input moves by one unit in the last place.
 - **Endpoints 180 degrees apart** need a transfer plane (`plane_normal`). Very close to 180 degrees, the velocities are as uncertain as the plane that the two positions define.
+- **Without fused multiply-add** (ifx as built here, and GNU Fortran for plain x86-64), digits are lost near 180 degrees. Within 0.01 rad, the relative error is 9e-14 (median) and 6e-11 (worst of 20,000), instead of 3e-16 and 2e-15. ivLam's worst there is 1e-9. Elsewhere the median changes by less than 10%.
 - **Endpoints in the same direction** have no unique transfer plane and are not solved.
 - **Derivatives** are infinite at a minimum time and large near it.
-- **Compiler:** only GNU Fortran is tested.
+- **Compilers:** GNU Fortran, and Intel's ifx on Linux, are tested.
 
 ## Checks
 
-`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits) and the C interface. `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS, with and without OpenMP. ExCALI v0 and v1.1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.
+`ctest` covers analytic and quad-precision truth for every conic, extreme units, 180-degree transfers, derivatives against 100-digit references, one against several threads (identical bits), the C interface, and the tables against their generator (needs Python with NumPy and mpmath, otherwise skipped). `python -m pytest tests` covers Python. CI runs `ctest` on Linux x86-64, Linux ARM64 and macOS with GNU Fortran, and on Linux x86-64 with ifx, with and without OpenMP. ExCALI v0 and v1.1 are tested with `-DEXCALI_BUILD_PREVIOUS=ON`.

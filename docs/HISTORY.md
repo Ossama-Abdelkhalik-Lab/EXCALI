@@ -1830,3 +1830,26 @@ It makes ivLam faster only on the Mac. There, ExCALI's single solves on the mixe
 - **License and authors:** Aimar Negrete is added to the authors, and the license now covers v0, v1 and v1.1 too.
 - The current solver is unchanged.
 - **Later the same day,** the submodule moved to ExCALI-V1 `dcef1de`. Only its documents changed: a description of the method, and a README that says why to use v1.1. On some short arcs with long flight times v1 returns wrong velocities without a warning; of 250,000 arcs under 5 degrees, 687 were outside the tolerance with v1 and none with v1.1.
+
+## Intel's ifx, and a check of the tables (2027-01-01)
+
+The solver and its tables are unchanged.
+
+**ifx.** `CMakeLists.txt` accepts Intel's ifx on Linux, with `-O3 -fp-model=precise -no-ftz`, and CI tests it with and without OpenMP. All tests pass, v0 and v1.1 included. The source needed no change; the C test links with `-nofor-main`.
+
+**Method.** Eight GitHub machines (3 AMD EPYC 7763, 3 EPYC 9V45, 2 Intel Xeon 6973P-C), ifx 2026.3.1 and GNU Fortran 15.2. 20,000 transfers of each of eight kinds, rotated in 3-D: ellipses, hyperbolas, fast hyperbolas, 1 to 10 revolutions, a mix of these, arcs under 5 degrees, within 0.01 rad of 180 degrees, and within 0.1 rad of 360 degrees. The reference is a quad-precision solution for the rounded inputs. Times are the best of 35 to 42 rounds, alternating between builds. A copy of the same program differs by at most 2.3% on the mix, mostly by less than 0.5%.
+
+**Accuracy.** No build of ExCALI, at any flags below, has a case outside `1e-10 + 1e-10*|v|` or a rejected one. ifx and GNU Fortran for plain x86-64 (`-march=x86-64`) agree to the digits printed.
+
+| Largest relative error, single solves | GNU, AVX2 | GNU, x86-64 | ifx |
+|---|---:|---:|---:|
+| ellipses | 9.9e-15 | 4.3e-14 | 4.3e-14 |
+| hyperbolas | 3.7e-15 | 2.8e-13 | 2.8e-13 |
+| 1 to 10 revolutions | 3.5e-15 | 1.3e-13 | 1.3e-13 |
+| near 180 degrees | 2.2e-15 | 5.9e-11 | 5.9e-11 |
+
+The difference is the fused multiply-add: a Mac build with `-ffp-contract=off` gives the same numbers as ifx. Near 180 degrees it is the subtraction `r2-(d/n1**2)*r1`, whose product is rounded before most of it cancels. `-fp-model=precise` turns fusing off in ifx, also with `-march=x86-64-v3`, `-fma`, `-xCORE-AVX2` or `-ffp-contract=fast`. With AVX2, ifx's default model fuses and is 4 to 6% faster, but the single solves near 180 degrees do not gain digits from it, and it allows the compiler to assume there are no NaNs.
+
+**Time.** [VALIDATION.md](VALIDATION.md) has the table. With the same instruction set, ifx takes 0 to 6% less time than GNU Fortran on single solves and 12 to 17% less on batches of 1,000. `!DIR$ VECTOR ALWAYS` on the batch loops makes batches 2 to 4% slower, and a higher inlining limit changes them by about 1%; neither is used. GNU Fortran on Ubuntu 26.04 targets x86-64-v3 (AVX2) by default, unlike on earlier versions, so its plain `-O3` times are AVX2 times.
+
+**Tables.** `tools/gen_starters.py --check` compares `src/excali_starters.inc` with newly generated tables, and the test `excali_tables` runs it. The file is reproduced exactly on the Mac. Elsewhere rounding changes some values, by at most 3.2e-8, so the check allows 1e-7. The least-squares coefficients `bb` change by 4e-4, but their polynomials only by 5e-6, so those are compared by value, within 1e-4.

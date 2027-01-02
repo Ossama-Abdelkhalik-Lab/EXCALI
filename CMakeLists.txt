@@ -3,8 +3,8 @@ project(ExCALI VERSION 0.1.0 LANGUAGES Fortran)
 if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     set(EXCALI_BASE_FLAGS -ffree-line-length-none -fno-fast-math)
 elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM" AND UNIX)
-    # ifx's defaults reorder sums, assume there are no NaNs and flush small
-    # numbers to zero; the solver needs none of that.
+    # By default ifx may reorder sums, assume there are no NaNs and flush tiny
+    # numbers to zero. The solver relies on the order and on its NaN checks.
     set(EXCALI_BASE_FLAGS -fp-model=precise -no-ftz)
 else()
     message(FATAL_ERROR "ExCALI is built and tested with GNU Fortran, and with Intel's ifx on Linux")
