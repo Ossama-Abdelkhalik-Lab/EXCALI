@@ -102,6 +102,8 @@ When the chord is under about 1.4% of `R` (`k2 < 1e-4`) and the path is the long
 
 With the root's `y` and `C`, the radial and transverse components of `v1` and `v2` follow in closed form. Each has two algebraically equal forms, and the one without cancellation is used. Near the parabola, and near the shortest short-way times, the Lagrange form `v1 = (r2 - f r1)/g` is better conditioned and is used there. The choice depends on the starter, not on the finished root, so both forms are valid at the switch.
 
+`r1 x r2` is formed as `r1 x (r2 - p r1)`, `p = (r1.r2)/r1^2`, which removes the part of `r2` along `r1` first. Within 3 degrees of 0 or 180 degrees `p r1` cancels most of `r2`, so `p` and `r1` are split there into factors of half length, whose products are exact.
+
 At exactly 180 degrees `A = 0` and `r1 x r2 = 0`: the time equation still holds with `b = 0`, and the caller's `plane_normal` gives the plane.
 
 ## 7. What is proved and what is measured

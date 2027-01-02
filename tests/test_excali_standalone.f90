@@ -58,6 +58,7 @@ program test_excali_standalone
    if(s/=-2)error stop 'plane required'
    call single_against_batch
    call fast_long_way
+   call transfer_plane
    print *, 'PASS: ExCALI independent conic truth, branches, antipodal geometry, units and input statuses'
 contains
    ! excali_one and excali_batch evaluate the same formulas in separate code:
@@ -84,6 +85,36 @@ contains
          enddo
          if(norm2(real(z1-q1,dp))+norm2(real(z2-q2,dp))>1e-14_dp*norm2(real(q1,dp)))error stop 'fast long way, single'
       enddo
+   end subroutine
+   ! Near 180 degrees (down to 1e-11 rad) the velocities stay in the plane of r1 and r2, its
+   ! normal in quad precision. Without care, a build without fused multiply-adds misses by 1e-5.
+   subroutine transfer_plane
+      integer,parameter::qp=selected_real_kind(30),n=2200
+      real(dp)::x1(3,n),x2(3,n),tt(n),u1(3,n),u2(3,n),z1(3),z2(3),u(8),ex(3),ey(3),an,worst
+      real(qp)::a(3),b(3),c(3)
+      integer::dir(n),st(n),hf(n),s1,h1,k
+      call random_seed(size=k);call random_seed(put=[(911+k_,k_=1,k)])
+      do k=1,n
+         do
+            call random_number(u);ex=u(1:3)-.5_dp;ey=u(4:6)-.5_dp
+            if(norm2(ex)>.1_dp.and.norm2(ey)>.1_dp)then
+               ex=ex/norm2(ex);ey=ey-dot_product(ex,ey)*ex
+               if(norm2(ey)>.1_dp)exit
+            endif
+         enddo
+         ey=ey/norm2(ey);dir(k)=merge(1,-1,mod(k,2)==0);an=pi-dir(k)*10._dp**(-1-mod(k/2,11))
+         x1(:,k)=ex;x2(:,k)=(.3_dp+2*u(7))*(cos(an)*ex+sin(an)*ey);tt(k)=3+20*u(8)
+      enddo
+      call excali_batch(n,x1,x2,tt,dir,u1,u2,st,hf,spread(0,1,n),spread(-1,1,n));worst=0
+      do k=1,n
+         call excali_one(x1(:,k),x2(:,k),tt(k),dir(k),z1,z2,s1,h1)
+         if(s1/=0.or.st(k)/=0)error stop 'transfer plane status'
+         a=x1(:,k);b=x2(:,k);c=[a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1)];c=c/sqrt(dot_product(c,c))
+         worst=max(worst,real(abs(dot_product(c,real(z1,qp))),dp)/norm2(z1),real(abs(dot_product(c,real(z2,qp))),dp)/norm2(z2), &
+            real(abs(dot_product(c,real(u1(:,k),qp))),dp)/norm2(u1(:,k)),real(abs(dot_product(c,real(u2(:,k),qp))),dp)/norm2(u2(:,k)))
+      enddo
+      print '(a,es9.1)','  out of the transfer plane near 180 degrees, largest part',worst
+      if(worst>1e-14_dp)error stop 'velocities leave the transfer plane'
    end subroutine
    subroutine single_against_batch
       integer,parameter::n=20000

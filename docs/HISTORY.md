@@ -1853,3 +1853,34 @@ The difference is the fused multiply-add: a Mac build with `-ffp-contract=off` g
 **Time.** [VALIDATION.md](VALIDATION.md) has the table. With the same instruction set, ifx takes 0 to 6% less time than GNU Fortran on single solves and 12 to 17% less on batches of 1,000. `!DIR$ VECTOR ALWAYS` on the batch loops makes batches 2 to 4% slower, and a higher inlining limit changes them by about 1%; neither is used. GNU Fortran on Ubuntu 26.04 targets x86-64-v3 (AVX2) by default, unlike on earlier versions, so its plain `-O3` times are AVX2 times.
 
 **Tables.** `tools/gen_starters.py --check` compares `src/excali_starters.inc` with newly generated tables, and the test `excali_tables` runs it. The file is reproduced exactly on the Mac. Elsewhere rounding changes some values, by at most 3.2e-8, so the check allows 1e-7. The least-squares coefficients `bb` change by 4e-4, but their polynomials only by 5e-6, so those are compared by value, within 1e-4.
+
+## The transfer plane near 180 degrees (2027-01-01)
+
+**The fault.** The plane comes from `r1 x (r2-p*r1)`, `p = (r1.r2)/r1**2`. Near 180 degrees `p*r1` cancels most of `r2`, and what is left has the rounding error of the product unless the compiler fuses the multiply and the subtract. GNU Fortran does on ARM and with AVX2; ifx as built here and GNU Fortran for plain x86-64 do not. The entry above measured this down to 1e-6 rad from 180 degrees, where the error stays inside the tolerance. Closer, it does not: of 20,000 transfers at 1e-12 to 1e-6 rad, 15,723 were outside `1e-10 + 1e-10*|v|`, and the largest relative error was 5e-5. No other version or measurement in this file is affected where fused multiply-adds were used (all Mac and ARM results).
+
+**The change.** Within 3 degrees of 0 or 180 degrees (`|r1 x r2|**2 < 0.003*(r1*r2)**2`), `small_cross` splits `p` and `r1` into factors of half length, whose products are exact. `solve_case` and `solve_block` both use it.
+
+**Accuracy,** 20,000 transfers of each kind against quad precision, largest relative error, batches of 1,000:
+
+| | before, without fused multiply-add | after | before and after, with it |
+|---|---:|---:|---:|
+| ellipses | 4.3e-14 | 1.3e-14 | 1.7e-14 |
+| hyperbolas | 2.8e-13 | 2.6e-15 | 2.7e-15 |
+| 1 to 10 revolutions | 1.3e-13 | 3.3e-15 | 3.7e-15 |
+| 1e-6 to 0.01 rad from 180 degrees | 5.9e-11 | 2.3e-15 | 1.8e-15 |
+| 1e-12 to 1e-6 rad from 180 degrees | 5.1e-5 | 2.0e-15 | 2.1e-15 |
+
+ifx and GNU Fortran for plain x86-64 give the same figures. On 4,000,000 random stress cases (every kind, statuses included, with and without fused multiply-adds) no status changes; with them, the velocities differ by at most 8.7e-15.
+
+**Time,** four GitHub machines (Intel Xeon 8370C, AMD EPYC 7763, 9V74, 9V45), change of the time per case; median over the machines and five kinds of ordinary transfers, then the median within 0.01 rad of 180 degrees:
+
+| | single | batches of 1,000 | single, near 180 | batches, near 180 |
+|---|---:|---:|---:|---:|
+| GNU, plain x86-64 | -0.9% | +1.9% | +9% | +14% |
+| GNU, AVX2 | +2.0% | +1.8% | +14% | +17% |
+| ifx, plain x86-64 | +0.2% | -1.2% | +13% | +21% |
+| ifx, AVX2 | +0.5% | +0.9% | +16% | +22% |
+
+Batches list the cases first, without a branch. A branch in the loop cost 3.5% on the Mac instead of 2%, and splitting every case 5.5%. A limit of 6 degrees has the same accuracy and is no faster.
+
+**Test.** `excali_truth` checks that the velocities stay in the plane of the two positions, down to 1e-11 rad from 180 degrees. The previous code fails it without fused multiply-adds.
