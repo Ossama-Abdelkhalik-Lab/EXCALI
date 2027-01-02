@@ -68,7 +68,7 @@ For a root well outside the interval, `W` falls as `-16/(3 z^6)`, so the error g
 
 ExCALI takes `L = R_s/512` and accepts `|root - c| <= 0.002 R_s`, about the half-width. Then (3) is of order `1e-17 R_s` or less, below rounding. In 36 test cases in 60-digit arithmetic, the true error was 46 to 99.7% of the largest value (3) allows, and at most `2.8e-18 R_s`.
 
-A starter outside `0.002 R_s` but within 5% puts the first result within about `2e-8 R_s` of the root, so one more rectangle centred there finishes. This happens for a few cases at the edges of the tables. It is done at most once.
+For the long-time side of zero revolutions (`t` at or above the time at 90 degrees) and for whole revolutions, a starter outside `0.002 R_s` but within 5% puts the first result within about `2e-8 R_s` of the root, so one more rectangle centred there finishes. This is done at most once. In 1,765,837 solved stress cases it happened 130 times, always on the long-time side, close to the edge of its table. The short-time side has no second rectangle: every test case there lies inside the first one, and a result outside it would return status -4.
 
 ## 3. Starters
 

@@ -1886,3 +1886,10 @@ ifx (also with AVX2) and GNU Fortran for plain x86-64 give the same figures. No 
 On an Apple M1 Pro, ordinary transfers take 0 to 4% longer. Batches list the cases first, without a branch: in an earlier form of the change a branch in the loop cost 3.5% there instead of 2%, and splitting every case 5.5%.
 
 **Test.** `excali_truth` checks that the velocities stay in the plane of the two positions, down to 1e-11 rad from 180 degrees. The previous code fails it without fused multiply-adds.
+
+## Version 2.0.0 (2027-01-02)
+
+The first tagged version, `v2.0.0`. The solver source is the same as in the entry above (git blob `fa760abc`), so accuracy and timing don't change. The number follows the previous versions v0, v1 and v1.1.
+
+- `METHOD.md` said that any starter within 5% gets a second rectangle. The short-time side of zero revolutions has none; the text now says so, with the count from a stress run.
+- The same source was checked by `studies/run_studies.sh` in Lamberts-Comparison (Apple M1 Pro, GNU Fortran 16.2): 200,000 transfers of ten kinds and 2,000,000 stress cases against quad-precision references, with no valid case rejected and no wrong status.
