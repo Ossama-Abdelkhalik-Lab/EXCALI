@@ -1689,15 +1689,25 @@ contains
    end function
 
    ! r1 x r2 as r1 x (r2-p*r1), p = (r1.r2)/r1**2, for nearly collinear r1 and r2: p*r1 cancels
-   ! most of r2. Half-length factors make the products exact, so the last digits do not
-   ! depend on a fused multiply-add.
+   ! most of r2. Factors of half length make the products exact, and subtracting them one by
+   ! one keeps the differences exact, with or without fused multiply-adds.
    pure function small_cross(r1,r2,p) result(c)
    real(dp),intent(in)::r1(3),r2(3),p
    real(dp)::c(3),e(3),h(3),l(3),ph,pl
-   h=134217729._dp*r1;h=h-(h-r1);l=r1-h                        ! 2**27+1: h has the upper 26 bits
-   ph=134217729._dp*p;ph=ph-(ph-p);pl=p-ph
-   e=((r2-ph*h)-(ph*l+pl*h))-pl*l
+   h=upper_half(r1);l=r1-h;ph=upper_half(p);pl=p-ph
+   e=(((r2-ph*h)-ph*l)-pl*h)-pl*l
    c(1)=r1(2)*e(3)-r1(3)*e(2);c(2)=r1(3)*e(1)-r1(1)*e(3);c(3)=r1(1)*e(2)-r1(2)*e(1)
+   end function
+
+   ! x without the lower half of its significand. By its bits: a compiler may fuse the usual
+   ! multiplication by 2**27+1, and the halves are then not exact.
+   elemental real(dp) function upper_half(x) result(h)
+   real(dp),intent(in)::x
+   if(ieee64)then
+    h=transfer(iand(transfer(x,0_int64),not(134217727_int64)),h)    ! 27 of the 53 bits cleared
+   else
+    h=134217729._dp*x;h=h-(h-x)
+   endif
    end function
 
    pure function cross(u,v) result(w)
